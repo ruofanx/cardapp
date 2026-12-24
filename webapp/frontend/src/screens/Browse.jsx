@@ -4,17 +4,41 @@ import React, { useState, useMemo, useEffect, useRef } from 'react'
 import api from '../api.js'
 import { CardArt, Icon, Price, fmtPrice, NavBar, ProductTypeBadge, tagNamesOf, SegmentedControl } from '../components.jsx'
 
-const COMPACT_MQ = '(max-width: 700px)'
+// Folded phones are <700px, but an unfolded foldable or landscape phone is
+// wider than that and used to fall back to the desktop fixed-header layout.
+// Native Capacitor always uses compact chrome; browsers do too on touch /
+// coarse pointers and on viewports up to typical tablet / unfolded widths.
+const COMPACT_MQ = '(max-width: 1024px), (pointer: coarse)'
+
+function isAppleTouchDevice() {
+  const ua = navigator.userAgent || ''
+  if (/iPhone|iPad|iPod/.test(ua)) return true
+  // iPadOS desktop UA still exposes touch points.
+  return navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1
+}
+
+function readCompactLayout() {
+  if (typeof window === 'undefined') return false
+  if (window.Capacitor?.isNativePlatform?.()) return true
+  if (window.Capacitor?.getPlatform?.() === 'ios') return true
+  if (isAppleTouchDevice()) return true
+  return window.matchMedia(COMPACT_MQ).matches
+}
 
 function useCompactLayout() {
-  const [compact, setCompact] = useState(() =>
-    typeof window !== 'undefined' && window.matchMedia(COMPACT_MQ).matches
-  )
+  const [compact, setCompact] = useState(readCompactLayout)
   useEffect(() => {
     const mq = window.matchMedia(COMPACT_MQ)
-    const onChange = () => setCompact(mq.matches)
+    const onChange = () => setCompact(readCompactLayout())
+    onChange()
     mq.addEventListener('change', onChange)
-    return () => mq.removeEventListener('change', onChange)
+    window.addEventListener('resize', onChange)
+    window.visualViewport?.addEventListener('resize', onChange)
+    return () => {
+      mq.removeEventListener('change', onChange)
+      window.removeEventListener('resize', onChange)
+      window.visualViewport?.removeEventListener('resize', onChange)
+    }
   }, [])
   return compact
 }
@@ -72,6 +96,12 @@ function BrowseScreen({ tweaks, navigate, collection, reloadCollection, removeCa
   const [refreshingId, setRefreshingId] = useState(null);
   const compact = useCompactLayout();
   const scrollRef = useRef(null);
+  const searchRef = useRef(null);
+
+  const jumpToSearch = () => {
+    scrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+    window.setTimeout(() => searchRef.current?.focus(), 220);
+  };
 
   const handleRefreshPrice = async (c) => {
     if (!refreshPrice || refreshingId) return;
@@ -250,6 +280,7 @@ function BrowseScreen({ tweaks, navigate, collection, reloadCollection, removeCa
       <div className="row gap-2 browse-search-field">
         <Icon name="search" size={18} style={{ color: 'var(--ink-3)' }}/>
         <input
+          ref={searchRef}
           value={query}
           onChange={e => setQuery(e.target.value)}
           placeholder={`Search ${collection?.length || 0} cards · sets · numbers`}
@@ -379,22 +410,36 @@ function BrowseScreen({ tweaks, navigate, collection, reloadCollection, removeCa
   );
 
   return (
-    <div className="screen">
-      <NavBar
-        large={!compact}
-        title="Collection"
-        right={<>
-          <button className="tap browse-nav-btn" onClick={() => navigate('rankings')} aria-label="Rankings"><Icon name="arrow-up" size={20}/></button>
-          <button className="tap browse-nav-btn" onClick={() => reloadCollection && reloadCollection()} aria-label="Refresh collection"><Icon name="refresh" size={20}/></button>
-          <button className="tap browse-nav-btn" onClick={() => navigate('scan')} aria-label="Add card"><Icon name="plus" size={22}/></button>
-        </>}
-      />
+    <div className={`screen${compact ? ' browse-compact' : ''}`}>
+      {compact ? (
+        <div className="browse-compact-nav">
+          <div className="browse-compact-nav-title">Collection</div>
+          <div className="row">
+            <button className="tap browse-nav-btn" onClick={jumpToSearch} aria-label="Search collection" style={{ color: query ? 'var(--accent)' : undefined }}>
+              <Icon name="search" size={20}/>
+            </button>
+            <button className="tap browse-nav-btn" onClick={() => navigate('rankings')} aria-label="Rankings"><Icon name="arrow-up" size={20}/></button>
+            <button className="tap browse-nav-btn" onClick={() => reloadCollection && reloadCollection()} aria-label="Refresh collection"><Icon name="refresh" size={20}/></button>
+            <button className="tap browse-nav-btn" onClick={() => navigate('scan')} aria-label="Add card"><Icon name="plus" size={22}/></button>
+          </div>
+        </div>
+      ) : (
+        <NavBar
+          large
+          title="Collection"
+          right={<>
+            <button className="tap browse-nav-btn" onClick={() => navigate('rankings')} aria-label="Rankings"><Icon name="arrow-up" size={20}/></button>
+            <button className="tap browse-nav-btn" onClick={() => reloadCollection && reloadCollection()} aria-label="Refresh collection"><Icon name="refresh" size={20}/></button>
+            <button className="tap browse-nav-btn" onClick={() => navigate('scan')} aria-label="Add card"><Icon name="plus" size={22}/></button>
+          </>}
+        />
+      )}
 
-      {/* Desktop keeps the full always-visible stack. Compact iOS layout
-          pins only search under a single-row nav so the card grid can
-          claim the rest of the viewport. */}
+      {/* Desktop keeps the full always-visible stack. Compact iOS / foldable
+          layout pins only the slim Collection nav; search, stats, chips,
+          and sort scroll away with the cards. */}
       {!compact && desktopStats}
-      {searchField}
+      {!compact && searchField}
       {!compact && filterChips}
       {!compact && tagChips}
       {!compact && viewSortBar}
@@ -403,6 +448,7 @@ function BrowseScreen({ tweaks, navigate, collection, reloadCollection, removeCa
       <div className="screen-scroll" ref={scrollRef} style={{ paddingBottom: selectMode ? 88 : 24 }}>
         {compact && (
           <div className="browse-scroll-chrome">
+            {searchField}
             {compactStats}
             {filterChips}
             {tagChips}
