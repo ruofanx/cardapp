@@ -114,6 +114,76 @@ input, select, textarea { font: inherit; color: inherit; font-size: max(16px, 1e
 }
 .screen-scroll::-webkit-scrollbar { display: none; }
 
+/* Binder / Collection chrome.
+ * Desktop keeps the full always-visible filter stack. On phone-width
+ * viewports the stack used to sit outside .screen-scroll, locking ~300px
+ * of controls over the card grid. Compact layout pins only a single-row
+ * nav + search (iOS content-first pattern) and lets stats / chips / sort
+ * scroll away with the cards. */
+.browse-search {
+  padding: 0 16px 12px;
+}
+.browse-search-field {
+  background: var(--bg-2);
+  border-radius: 12px;
+  padding: 10px 12px;
+  min-height: 44px;
+}
+.browse-chip-row {
+  padding: 0 16px 12px;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+.browse-chip-row::-webkit-scrollbar { display: none; }
+.browse-chip {
+  padding: 6px 12px;
+  border-radius: 999px;
+  flex-shrink: 0;
+  font-size: 12px;
+  font-weight: 600;
+  border: 1px solid var(--hairline-soft);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 32px;
+}
+.browse-compact-stats {
+  padding: 2px 16px 12px;
+  gap: 10px;
+  flex-wrap: wrap;
+  color: var(--ink-3);
+  font-size: 13px;
+  font-weight: 500;
+}
+.browse-compact-stats strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+.browse-compact-stats .browse-stat-value {
+  color: var(--accent);
+}
+.browse-view-sort {
+  padding: 0 16px 8px;
+  justify-content: space-between;
+}
+.browse-scroll-chrome {
+  padding-top: 4px;
+}
+.browse-nav-btn {
+  min-width: 44px;
+  min-height: 44px;
+  display: grid;
+  place-items: center;
+  color: var(--ink-2);
+}
+@media (max-width: 700px) {
+  .browse-search { padding: 8px 16px 10px; }
+  .browse-chip { min-height: 36px; padding: 8px 12px; }
+  .browse-view-sort { padding-bottom: 10px; }
+}
+
 /* Foil sheen background (for chase cards, scan button, etc) */
 .foil {
   background:
