@@ -120,7 +120,13 @@ async def _price_for_card(card: db.Card) -> float | None:
         mult = _pick_multiplier(
             card.grade_company, float(card.grade),
             card.set_name, card.variant,
-        ) or 1.0
+        )
+        if mult is None:
+            log.warning(
+                "no graded multiplier for card %s (%s %s); leaving price unchanged",
+                card.id, card.grade_company, card.grade,
+            )
+            return None
         return round(nm_price * mult, 2)
 
     # Raw — apply condition factor

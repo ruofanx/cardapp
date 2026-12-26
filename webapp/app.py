@@ -34,7 +34,7 @@ from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Up
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from dotenv import load_dotenv
 load_dotenv(dotenv_path=os.path.join(os.path.dirname(__file__), "../.env"))
@@ -211,6 +211,14 @@ async def run_refresh_now(account: dict = Depends(get_current_account)):
 # Pydantic schemas (request bodies)
 # ---------------------------------------------------------------------------
 
+def _normalize_grade_company(value):
+    """Persist grader codes as uppercase (tag → TAG). Empty stays empty."""
+    if value is None:
+        return None
+    text = str(value).strip()
+    return text.upper() if text else None
+
+
 class CardCreate(BaseModel):
     name: str
     set_name: Optional[str] = None
@@ -230,6 +238,11 @@ class CardCreate(BaseModel):
     # Optional initial tags, applied after row creation. Same semantics as
     # CardPatch.tags — auto-create missing tags on the user's tag list.
     tags: Optional[list[str]] = None
+
+    @field_validator("grade_company")
+    @classmethod
+    def _uppercase_grade_company(cls, value):
+        return _normalize_grade_company(value)
 
 
 class CardPatch(BaseModel):
@@ -256,6 +269,11 @@ class CardPatch(BaseModel):
     # auto-created. Pass [] to clear all tags.
     tags: Optional[list[str]] = None
 
+    @field_validator("grade_company")
+    @classmethod
+    def _uppercase_grade_company(cls, value):
+        return _normalize_grade_company(value)
+
 
 class RefreshPriceRequest(BaseModel):
     name: str
@@ -268,6 +286,11 @@ class RefreshPriceRequest(BaseModel):
     grade_company: Optional[str] = None
     grade: Optional[float] = None
     product_type: str = "card"
+
+    @field_validator("grade_company")
+    @classmethod
+    def _uppercase_grade_company(cls, value):
+        return _normalize_grade_company(value)
 
 
 class SoldListingsRequest(BaseModel):
@@ -282,6 +305,11 @@ class SoldListingsRequest(BaseModel):
     grade: Optional[float] = None
     period_days: int = 60
     max_listings: int = 25
+
+    @field_validator("grade_company")
+    @classmethod
+    def _uppercase_grade_company(cls, value):
+        return _normalize_grade_company(value)
 
 
 class TradeRequest(BaseModel):
@@ -1144,7 +1172,7 @@ RAW_CONDITION_MULTIPLIERS = {
 # Grader-specific multiplier-against-NM-raw, used as a fallback when
 # PriceCharting has no entry for the card. The grading services have very
 # different market premiums — PSA commands the most, BGS Black Label often
-# exceeds PSA 10, CGC and SGC trade at noticeable discounts. These factors
+# exceeds PSA 10, CGC trades at a noticeable discount. These factors
 # are industry rule-of-thumb averages; precision comes from PriceCharting
 # (or eventually live eBay sold scraping).
 #
@@ -1153,8 +1181,11 @@ RAW_CONDITION_MULTIPLIERS = {
 #   BGS 10.5 = "10 Black Label"  (all sub-grades = 10; vanishingly rare)
 #   TAG 10.5 = "10 Pristine"     (TAG's top tier, 990+/1000 on its score)
 # PSA and ACE have no grade above 10, so 10.5 is not defined for them.
-# TAG and ACE have no PriceCharting rows at grade 10; these multipliers are
-# rule-of-thumb estimates until live sold data is wired in.
+# TAG 10 / ACE 10 prefer PriceCharting's grader-specific rows; these
+# multipliers (TAG 10 = 3.00×, ACE 10 = 2.60×) are the fallback when PC
+# has no TAG/ACE 10 comp. TAG 10 Pristine has no PC row.
+# SGC is no longer offered in the UI; leftover SGC cards keep these
+# read-only fallbacks so daily refresh does not price them as raw NM.
 GRADED_MULTIPLIERS = {
     # Modern (post-EX era, ~2003+) grading premiums. Used as the default
     # fallback when PriceCharting has nothing for the card.
@@ -1164,6 +1195,8 @@ GRADED_MULTIPLIERS = {
     ("PSA",  9):     1.60,
     ("PSA",  8):     0.90,
     ("PSA",  7):     0.55,
+    ("PSA",  6):     0.42,
+    ("PSA",  5):     0.32,
     # CGC — generally trades at ~70-80% of PSA at the same grade. CGC 10
     # Pristine (sentinel 10.5) is its own SKU and trades at a premium to PSA 10.
     ("CGC",  10.5):  5.00,    # CGC 10 Pristine — premium to PSA 10
@@ -1178,19 +1211,41 @@ GRADED_MULTIPLIERS = {
     ("BGS",  10):    4.50,
     ("BGS",  9.5):   2.90,    # close to PSA 9.5 — BGS 9.5 is well-respected
     ("BGS",  9):     1.50,
+    ("BGS",  8.5):   1.10,
     ("BGS",  8):     0.80,
-    # TAG — newer, digitally-scored grader. TAG 10 Pristine (sentinel 10.5)
-    # trades close to PSA 10; plain TAG 10 (Gem Mint) sits at a discount.
+    ("CGC",  8.5):   0.90,
+    # TAG — US digitally-scored grader. Whole grades 1–10 plus 10.5 Pristine.
+    # TAG 10 Pristine (sentinel 10.5) trades close to PSA 10; plain TAG 10
+    # (Gem Mint) sits at a discount. Fallback when PriceCharting has no row.
     ("TAG",  10.5):  3.80,
     ("TAG",  10):    3.00,
-    ("TAG",  9.5):   2.00,
     ("TAG",  9):     1.25,
     ("TAG",  8):     0.70,
-    # ACE — UK grader, smaller market; trades at a discount to CGC.
+    ("TAG",  7):     0.50,
+    ("TAG",  6):     0.40,
+    ("TAG",  5):     0.32,
+    ("TAG",  4):     0.26,
+    ("TAG",  3):     0.22,
+    ("TAG",  2):     0.18,
+    ("TAG",  1):     0.15,
+    # ACE — UK grader, whole grades 1–10 only; trades at a discount to CGC.
     ("ACE",  10):    2.60,
-    ("ACE",  9.5):   1.80,
     ("ACE",  9):     1.10,
     ("ACE",  8):     0.60,
+    ("ACE",  7):     0.45,
+    ("ACE",  6):     0.35,
+    ("ACE",  5):     0.28,
+    ("ACE",  4):     0.22,
+    ("ACE",  3):     0.18,
+    ("ACE",  2):     0.15,
+    ("ACE",  1):     0.12,
+    # SGC — removed from the picker; kept so leftover cards still price.
+    ("SGC",  10.5):  4.20,
+    ("SGC",  10):    3.40,
+    ("SGC",  9.5):   2.20,
+    ("SGC",  9):     1.30,
+    ("SGC",  8.5):   0.95,
+    ("SGC",  8):     0.70,
 }
 
 # VINTAGE multipliers (WotC + e-Card era, pre-2003). Grading premiums are
@@ -1206,6 +1261,8 @@ GRADED_MULTIPLIERS_VINTAGE = {
     ("PSA",  9):     2.70,   # was 1.60 — matches the user's eBay finding
     ("PSA",  8):     1.40,
     ("PSA",  7):     0.85,
+    ("PSA",  6):     0.65,
+    ("PSA",  5):     0.50,
     ("CGC",  10.5): 10.00,
     ("CGC",  10):    6.50,
     ("CGC",  9.5):   3.50,
@@ -1216,16 +1273,36 @@ GRADED_MULTIPLIERS_VINTAGE = {
     ("BGS",  10):    8.00,
     ("BGS",  9.5):   4.20,
     ("BGS",  9):     2.40,
+    ("BGS",  8.5):   1.70,
     ("BGS",  8):     1.20,
+    ("CGC",  8.5):   1.50,
     ("TAG",  10.5):  8.00,
     ("TAG",  10):    5.50,
-    ("TAG",  9.5):   3.20,
     ("TAG",  9):     2.00,
     ("TAG",  8):     1.00,
+    ("TAG",  7):     0.75,
+    ("TAG",  6):     0.58,
+    ("TAG",  5):     0.46,
+    ("TAG",  4):     0.36,
+    ("TAG",  3):     0.28,
+    ("TAG",  2):     0.22,
+    ("TAG",  1):     0.18,
     ("ACE",  10):    5.00,
-    ("ACE",  9.5):   3.00,
     ("ACE",  9):     1.80,
     ("ACE",  8):     0.90,
+    ("ACE",  7):     0.68,
+    ("ACE",  6):     0.52,
+    ("ACE",  5):     0.40,
+    ("ACE",  4):     0.32,
+    ("ACE",  3):     0.25,
+    ("ACE",  2):     0.20,
+    ("ACE",  1):     0.16,
+    ("SGC",  10.5):  7.50,
+    ("SGC",  10):    5.50,
+    ("SGC",  9.5):   3.20,
+    ("SGC",  9):     2.00,
+    ("SGC",  8.5):   1.40,
+    ("SGC",  8):     1.00,
 }
 
 # Sets that count as "vintage" for the multiplier selector. Used when the

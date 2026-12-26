@@ -2,9 +2,9 @@
 PriceCharting graded-card pricing.
 
 PriceCharting publishes a per-card price table covering Ungraded, generic
-Grade 7/8/9/9.5, and grader-specific PSA/CGC/BGS 10s plus exotic 'BGS 10
-Black' / 'CGC 10 Pristine' rows. We scrape that table and cache results
-locally for 24 hours.
+Grade 7/8/9/9.5, and grader-specific PSA/CGC/BGS/TAG/ACE 10s plus exotic
+'BGS 10 Black' / 'CGC 10 Pristine' rows. We scrape that table and cache
+results locally for 24 hours.
 
 Why scrape: PriceCharting's structured API costs $40/mo. The HTML page is
 public and stable enough that a regex parser is reliable. Cache aggressively
@@ -39,19 +39,23 @@ CACHE_DB = Path(__file__).parent / "pricecharting_cache.sqlite"
 CACHE_TTL_SECONDS = 24 * 3600  # 1 day
 
 # Map (grader, grade) → row label PriceCharting uses on the card page.
-# PriceCharting has authoritative grader-specific rows only at grade 10
-# (PSA 10, CGC 10, BGS 10, plus rare BGS 10 Black / CGC 10 Pristine).
-# For sub-10 grades they expose a generic cross-service "Grade N" row;
-# we map all sub-10 grades to that, accepting some loss of precision.
-# The UI's 10.5 sentinel (BGS 10 Black Label / CGC 10 Pristine) has its own
-# PriceCharting row. TAG and ACE have no grade-10 rows (nor TAG 10 Pristine),
-# so those stay unmapped and fall through to the multiplier estimate.
+# PriceCharting has authoritative grader-specific rows at grade 10
+# (PSA 10, CGC 10, BGS 10, TAG 10, ACE 10, SGC 10, plus rare BGS 10 Black /
+# CGC 10 Pristine). For sub-10 grades they expose a generic cross-service
+# "Grade N" row; we map all sub-10 grades to that, accepting some loss of
+# precision. The UI's 10.5 sentinel (BGS 10 Black Label / CGC 10 Pristine)
+# has its own PriceCharting row. TAG 10 Pristine (sentinel 10.5) has none,
+# so it stays unmapped and falls through to the multiplier estimate.
+# SGC rows stay mapped so leftover SGC cards can still price off live comps.
 GRADE_TO_PC_ROW = {
     ("BGS", 10.5):  "BGS 10 Black",
     ("CGC", 10.5):  "CGC 10 Pristine",
     ("PSA", 10):    "PSA 10",
     ("CGC", 10):    "CGC 10",
     ("BGS", 10):    "BGS 10",
+    ("TAG", 10):    "TAG 10",
+    ("ACE", 10):    "ACE 10",
+    ("SGC", 10):    "SGC 10",
     ("PSA", 9.5):   "Grade 9.5",
     ("PSA", 9):     "Grade 9",
     ("PSA", 8):     "Grade 8",
@@ -65,12 +69,27 @@ GRADE_TO_PC_ROW = {
     ("BGS", 9.5):   "Grade 9.5",
     ("BGS", 9):     "Grade 9",
     ("BGS", 8):     "Grade 8",
-    ("TAG", 9.5):   "Grade 9.5",
     ("TAG", 9):     "Grade 9",
     ("TAG", 8):     "Grade 8",
-    ("ACE", 9.5):   "Grade 9.5",
+    ("TAG", 7):     "Grade 7",
+    ("TAG", 6):     "Grade 6",
+    ("TAG", 5):     "Grade 5",
+    ("TAG", 4):     "Grade 4",
+    ("TAG", 3):     "Grade 3",
+    ("TAG", 2):     "Grade 2",
+    ("TAG", 1):     "Grade 1",
     ("ACE", 9):     "Grade 9",
     ("ACE", 8):     "Grade 8",
+    ("ACE", 7):     "Grade 7",
+    ("ACE", 6):     "Grade 6",
+    ("ACE", 5):     "Grade 5",
+    ("ACE", 4):     "Grade 4",
+    ("ACE", 3):     "Grade 3",
+    ("ACE", 2):     "Grade 2",
+    ("ACE", 1):     "Grade 1",
+    ("SGC", 9.5):   "Grade 9.5",
+    ("SGC", 9):     "Grade 9",
+    ("SGC", 8):     "Grade 8",
 }
 
 SEALED_PRODUCT_SLUGS: dict[str, str] = {

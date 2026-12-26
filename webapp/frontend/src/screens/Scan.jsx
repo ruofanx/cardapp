@@ -984,13 +984,32 @@ function ScanResultSheet({ candidates, tweaks, capturedPhotoUrl, capturedPhotoFi
                 <div style={{ flex: 1 }}>
                   <SegmentedControl
                     options={['PSA','CGC','BGS','TAG','ACE'].map(g => ({ value: g, label: g }))}
-                    value={grader} onChange={setGrader} size="sm"
+                    value={grader} onChange={g => {
+                      setGrader(g);
+                      if (grade === '' || grade == null) return;
+                      const n = Number(grade);
+                      if (!Number.isFinite(n)) return;
+                      if (g !== 'TAG' && g !== 'CGC' && g !== 'BGS' && n > 10) setGrade('10');
+                      else if ((g === 'ACE' || g === 'PSA' || g === 'TAG') && n !== 10.5) setGrade(String(Math.min(10, Math.max(1, Math.round(n)))));
+                    }} size="sm"
                   />
                 </div>
                 <input
-                  type="number" inputMode="decimal" step="0.5" min="1" max="10"
+                  type="number" inputMode="decimal"
+                  step={grader === 'ACE' || grader === 'PSA' ? '1' : '0.5'}
+                  min="1"
+                  max={grader === 'TAG' || grader === 'CGC' || grader === 'BGS' ? '10.5' : '10'}
                   value={grade}
                   onChange={e => setGrade(e.target.value)}
+                  onBlur={() => {
+                    if (grade === '' || grade == null) return;
+                    const n = Number(grade);
+                    if (!Number.isFinite(n)) return;
+                    if (grader === 'TAG' && n === 10.5) { setGrade('10.5'); return; }
+                    if ((grader === 'ACE' || grader === 'PSA' || grader === 'TAG') && n !== 10.5) {
+                      setGrade(String(Math.round(n)));
+                    }
+                  }}
                   placeholder="Grade"
                   style={{
                     width: 70, padding: '5px 8px', borderRadius: 8, flexShrink: 0,

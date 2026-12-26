@@ -20,7 +20,7 @@ from urllib.parse import urlencode
 
 CardLanguage = Literal["english", "japanese"]
 CardCondition = Literal["NM", "LP", "MP", "HP", "DMG"]
-GradingCompany = Literal["PSA", "BGS", "CGC", "TAG", "ACE", "ARS"]
+GradingCompany = Literal["PSA", "BGS", "CGC", "TAG", "ACE", "SGC", "ARS"]
 
 
 @dataclass
@@ -152,6 +152,55 @@ def format_grade(grade) -> str:
     return str(g)
 
 
+# Two-digit and half grades: "10", "10.5", "9.5", "9". Used by slab filters.
+_GRADE_TOKEN = r"(?:10\.5|10|[1-9](?:\.5)?)"
+# TAG/ACE must be paired with a grade or slab word so "Tag Team" / "ACE SPEC"
+# do not look like graded listings.
+_TAG_SLAB_RE = re.compile(
+    rf"(?<!\w)tag(?:\s*grading)?(?:\s*(?:gem(?:\s*mint)?|pristine|mint))?\s*{_GRADE_TOKEN}(?!\d)"
+    rf"|(?<!\w){_GRADE_TOKEN}\s*tag\b"
+    rf"|(?<!\w)tag\s*pristine\b",
+    re.I,
+)
+_ACE_SLAB_RE = re.compile(
+    rf"(?<!\w)ace(?:\s*grading)?(?:\s*(?:gem(?:\s*mint)?|mint))?\s*{_GRADE_TOKEN}(?!\d)"
+    rf"|(?<!\w){_GRADE_TOKEN}\s*ace\b",
+    re.I,
+)
+_OTHER_SLAB_RE = re.compile(
+    rf"(?<!\w)(?:psa|bgs|cgc|sgc|hga)\s*{_GRADE_TOKEN}(?!\d)",
+    re.I,
+)
+_RAW_SLAB_RE = re.compile(
+    rf"{_OTHER_SLAB_RE.pattern}|{_TAG_SLAB_RE.pattern}|{_ACE_SLAB_RE.pattern}"
+    rf"|\b(?:graded|slab|slabbed)\b",
+    re.I,
+)
+
+
+def title_mentions_grader(title: str, company: str | None) -> bool:
+    """True when the listing title names this grader as a slab, not a card phrase.
+
+    TAG and ACE require a paired grade / slab token (`TAG 10`, `TAG Pristine`,
+    `ACE 10`, `ACE Grading 9`) so `Tag Team` and `ACE SPEC` do not match.
+    Other graders keep a word-boundary company match.
+    """
+    if not company:
+        return True
+    text = title or ""
+    key = company.strip().upper()
+    if key == "TAG":
+        return bool(_TAG_SLAB_RE.search(text))
+    if key == "ACE":
+        return bool(_ACE_SLAB_RE.search(text))
+    return bool(re.search(rf"\b{re.escape(key.lower())}\b", text.lower()))
+
+
+def title_looks_graded(title: str) -> bool:
+    """True when a raw-card search should drop this listing as a slab."""
+    return bool(_RAW_SLAB_RE.search(title or ""))
+
+
 def number_in_title(card_number: str | None, title: str) -> bool:
     """Collector number as its own token. \"25\" must not match \"125\" or \"250\"."""
     if not card_number:
@@ -173,7 +222,7 @@ def build_ebay_query_string(query: CardQuery) -> str:
     if query.is_graded:
         parts.append(f"{query.grade_company} {format_grade(query.grade)}")
     else:
-        for kw in ("PSA", "BGS", "CGC", "SGC", "graded", "slab", "slabbed"):
+        for kw in ("PSA", "BGS", "CGC", "SGC", "TAG", "ACE", "graded", "slab", "slabbed"):
             parts.append(f"-{kw}")
         for kw in ("proxy", "custom", "lot", "bulk"):
             parts.append(f"-{kw}")
@@ -418,14 +467,12 @@ def is_relevant_title(title: str, query: CardQuery) -> bool:
     if query.card.card_number and not number_in_title(query.card.card_number, t):
         return False
     if not query.is_graded:
-        if re.search(r"\b(psa|bgs|cgc|sgc|tag|ace)\b\s*\d", t):
-            return False
-        if "graded" in t or "slab" in t:
+        if title_looks_graded(title):
             return False
     if query.is_graded:
-        # Word-boundary match: "ace" must not hit "space"/"trace".
-        if query.grade_company and not re.search(
-                rf"\b{re.escape(query.grade_company.lower())}\b", t):
+        # TAG/ACE must be paired with a grade so "Tag Team" / "ACE SPEC"
+        # do not count as that grader. Other companies keep a word match.
+        if query.grade_company and not title_mentions_grader(title, query.grade_company):
             return False
         if query.grade:
             grade_txt = format_grade(query.grade)

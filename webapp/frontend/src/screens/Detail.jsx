@@ -11,15 +11,29 @@ import { CardArt, Icon, Price, NavBar, NavBackButton, ProductTypeBadge, fmtUSD, 
 //   CGC 10.5 = CGC 10 Pristine
 //   BGS 10.5 = BGS 10 Black Label   (all sub-grades = 10)
 //   TAG 10.5 = TAG 10 Pristine
-//   (ACE has no above-10 grade)
+// TAG uses whole grades 1–10 (no 9.5). ACE uses whole grades 1–10 only.
 // The backend GRADED_MULTIPLIERS table understands this convention.
 const GRADE_OPTIONS = {
   PSA: [10, 9, 8, 7, 6, 5],
   CGC: [10.5, 10, 9.5, 9, 8.5, 8, 7],
   BGS: [10.5, 10, 9.5, 9, 8.5, 8],
-  TAG: [10.5, 10, 9.5, 9, 8.5, 8],
-  ACE: [10, 9.5, 9, 8.5, 8, 7],
+  TAG: [10.5, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1],
+  ACE: [10, 9, 8, 7, 6, 5, 4, 3, 2, 1],
 };
+
+// Leftover SGC (and any unknown grader) still needs a grade list so Detail
+// can open without throwing. SGC stays out of the picker for new cards.
+const LEGACY_GRADE_FALLBACK = [10.5, 10, 9.5, 9, 8.5, 8, 7, 6, 5];
+
+function gradeOptionsFor(grader) {
+  return GRADE_OPTIONS[grader] || LEGACY_GRADE_FALLBACK;
+}
+
+function graderPickerOptions(current) {
+  const keys = Object.keys(GRADE_OPTIONS);
+  if (current && !keys.includes(current)) keys.push(current);
+  return keys;
+}
 
 // Compact label shown inside the grade button. The 10.5 sentinel renders
 // distinctly so it doesn't look like an ordinary half-grade.
@@ -1066,17 +1080,17 @@ function DetailScreen({ tweaks, navigate, addToCollection, removeCard, refreshPr
               ) : (
                 <div className="col" style={{ gap: 6 }}>
                   <SegmentedControl
-                    options={Object.keys(GRADE_OPTIONS).map(g => ({ value: g, label: g }))}
+                    options={graderPickerOptions(grader).map(g => ({ value: g, label: g }))}
                     value={grader}
                     onChange={g => {
                       setGrader(g);
                       // Snap grade to nearest valid value for the new grader.
-                      if (!GRADE_OPTIONS[g].includes(grade)) setGrade(GRADE_OPTIONS[g][0]);
+                      if (!gradeOptionsFor(g).includes(grade)) setGrade(gradeOptionsFor(g)[0]);
                     }}
                     size="sm"
                   />
                   <div className="row" style={{ background: 'var(--bg-2)', borderRadius: 10, padding: 3, gap: 2, overflowX: 'auto', scrollbarWidth: 'none' }}>
-                    {GRADE_OPTIONS[grader].map(n => (
+                    {gradeOptionsFor(grader).map(n => (
                       <button key={n} className="tap" onClick={() => setGrade(n)} style={{
                         flex: '1 0 auto', minWidth: 38, padding: '7px 6px', borderRadius: 8,
                         background: grade === n ? 'var(--bg-3)' : 'transparent',

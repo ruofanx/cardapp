@@ -135,14 +135,19 @@ is out of scope for this change. Unset (default): zero behavioral change.
 
 ### Grading scales
 PSA: whole grades only (10, 9, 8…).
-CGC/BGS/TAG/ACE: half-grades; CGC/BGS/TAG also have a 10.5 sentinel for top grades:
+CGC/BGS: half-grades + a 10.5 sentinel for top grades:
 - CGC 10.5 = CGC 10 Pristine
 - BGS 10.5 = BGS 10 Black Label
-- TAG 10.5 = TAG 10 Pristine
-- ACE has no above-10 grade
+TAG (US): whole grades 1–10, no 9.5; 10.5 sentinel = TAG 10 Pristine.
+ACE (UK): whole grades 1–10 only; no half-grades and no above-10 grade.
 
-SGC is no longer a supported grader (removed 2026-12). TAG/ACE have no
-PriceCharting grade-10 rows, so they use the `GRADED_MULTIPLIERS` estimate.
+PriceCharting publishes grader-specific `TAG 10` and `ACE 10` rows; those
+are the primary grade-10 comps. `GRADED_MULTIPLIERS` (TAG 10 = 3.00× NM,
+ACE 10 = 2.60× NM) remain the fallback when PriceCharting has no TAG/ACE
+10 comp. TAG 10 Pristine has no PriceCharting row, so it uses the 10.5
+multiplier. SGC is no longer offered in the UI, but leftover SGC cards
+keep read-only PriceCharting maps and multipliers so refresh does not
+price them as raw NM.
 
 ## Pricing prediction model (`webapp/pricing_model/`)
 

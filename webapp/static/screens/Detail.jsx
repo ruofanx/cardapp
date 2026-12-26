@@ -14,9 +14,13 @@ const GRADE_OPTIONS = {
   PSA: [10, 9, 8, 7, 6, 5],
   CGC: [10.5, 10, 9.5, 9, 8.5, 8, 7],
   BGS: [10.5, 10, 9.5, 9, 8.5, 8],
-  TAG: [10.5, 10, 9.5, 9, 8.5, 8],
-  ACE: [10, 9.5, 9, 8.5, 8, 7],
+  TAG: [10.5, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1],
+  ACE: [10, 9, 8, 7, 6, 5, 4, 3, 2, 1],
 };
+const LEGACY_GRADE_FALLBACK = [10.5, 10, 9.5, 9, 8.5, 8, 7, 6, 5];
+function gradeOptionsFor(grader) {
+  return GRADE_OPTIONS[grader] || LEGACY_GRADE_FALLBACK;
+}
 
 // Compact label shown inside the grade button. The 10.5 sentinel renders
 // distinctly so it doesn't look like an ordinary half-grade.
@@ -1076,7 +1080,7 @@ function DetailScreen({ tweaks, navigate, addToCollection, removeCard, refreshPr
                     ))}
                   </div>
                   <div className="row" style={{ background: 'var(--bg-2)', borderRadius: 10, padding: 3, gap: 2, overflowX: 'auto', scrollbarWidth: 'none' }}>
-                    {GRADE_OPTIONS[grader].map(n => (
+                    {gradeOptionsFor(grader).map(n => (
                       <button key={n} className="tap" onClick={() => setGrade(n)} style={{
                         flex: '1 0 auto', minWidth: 38, padding: '7px 6px', borderRadius: 8,
                         background: grade === n ? 'var(--bg-3)' : 'transparent',
