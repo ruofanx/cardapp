@@ -135,10 +135,14 @@ is out of scope for this change. Unset (default): zero behavioral change.
 
 ### Grading scales
 PSA: whole grades only (10, 9, 8…).
-CGC/BGS/SGC: half-grades + a 10.5 sentinel for top grades:
+CGC/BGS/TAG/ACE: half-grades; CGC/BGS/TAG also have a 10.5 sentinel for top grades:
 - CGC 10.5 = CGC 10 Pristine
 - BGS 10.5 = BGS 10 Black Label
-- SGC 10.5 = SGC 10 Pristine
+- TAG 10.5 = TAG 10 Pristine
+- ACE has no above-10 grade
+
+SGC is no longer a supported grader (removed 2026-12). TAG/ACE have no
+PriceCharting grade-10 rows, so they use the `GRADED_MULTIPLIERS` estimate.
 
 ## Pricing prediction model (`webapp/pricing_model/`)
 

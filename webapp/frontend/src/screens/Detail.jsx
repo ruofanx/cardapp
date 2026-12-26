@@ -6,17 +6,19 @@ import { CardArt, Icon, Price, NavBar, NavBackButton, ProductTypeBadge, fmtUSD, 
 /* Card detail — price history, sold listings, EN/JP, conditions */
 
 // Grade scales per service. PSA = whole grades only, top is 10. CGC, BGS,
-// SGC all have a special "above 10" top grade that's a separate SKU and
+// TAG all have a special "above 10" top grade that's a separate SKU and
 // trades at a major premium. We represent that with the sentinel 10.5:
 //   CGC 10.5 = CGC 10 Pristine
 //   BGS 10.5 = BGS 10 Black Label   (all sub-grades = 10)
-//   SGC 10.5 = SGC 10 Pristine
+//   TAG 10.5 = TAG 10 Pristine
+//   (ACE has no above-10 grade)
 // The backend GRADED_MULTIPLIERS table understands this convention.
 const GRADE_OPTIONS = {
   PSA: [10, 9, 8, 7, 6, 5],
   CGC: [10.5, 10, 9.5, 9, 8.5, 8, 7],
   BGS: [10.5, 10, 9.5, 9, 8.5, 8],
-  SGC: [10.5, 10, 9.5, 9, 8.5, 8],
+  TAG: [10.5, 10, 9.5, 9, 8.5, 8],
+  ACE: [10, 9.5, 9, 8.5, 8, 7],
 };
 
 // Compact label shown inside the grade button. The 10.5 sentinel renders
@@ -24,7 +26,7 @@ const GRADE_OPTIONS = {
 function gradeButtonLabel(grader, grade) {
   if (grade === 10.5) {
     if (grader === 'BGS') return '10 BL';   // Black Label
-    return '10 P';                          // Pristine for CGC / SGC
+    return '10 P';                          // Pristine for CGC / TAG
   }
   return String(grade);
 }

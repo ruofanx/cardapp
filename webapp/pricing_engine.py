@@ -20,7 +20,7 @@ from urllib.parse import urlencode
 
 CardLanguage = Literal["english", "japanese"]
 CardCondition = Literal["NM", "LP", "MP", "HP", "DMG"]
-GradingCompany = Literal["PSA", "BGS", "CGC", "SGC", "ARS"]
+GradingCompany = Literal["PSA", "BGS", "CGC", "TAG", "ACE", "ARS"]
 
 
 @dataclass
@@ -418,16 +418,18 @@ def is_relevant_title(title: str, query: CardQuery) -> bool:
     if query.card.card_number and not number_in_title(query.card.card_number, t):
         return False
     if not query.is_graded:
-        if re.search(r"\b(psa|bgs|cgc|sgc)\b\s*\d", t):
+        if re.search(r"\b(psa|bgs|cgc|sgc|tag|ace)\b\s*\d", t):
             return False
         if "graded" in t or "slab" in t:
             return False
     if query.is_graded:
-        if query.grade_company and query.grade_company.lower() not in t:
+        # Word-boundary match: "ace" must not hit "space"/"trace".
+        if query.grade_company and not re.search(
+                rf"\b{re.escape(query.grade_company.lower())}\b", t):
             return False
         if query.grade:
             grade_txt = format_grade(query.grade)
-            # 10.5 is the sentinel for CGC/BGS/SGC top grades. Listings say
+            # 10.5 is the sentinel for CGC/BGS/TAG top grades. Listings say
             # "Pristine" or "Black Label", not "10.5".
             if grade_txt == "10.5":
                 if not re.search(r"\b(10\.5|pristine|black label)\b", t):

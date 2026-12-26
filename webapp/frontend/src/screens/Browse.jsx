@@ -4,7 +4,7 @@ import React, { useState, useMemo, useEffect } from 'react'
 import api from '../api.js'
 import { CardArt, Icon, Price, fmtPrice, NavBar, ProductTypeBadge, tagNamesOf, SegmentedControl } from '../components.jsx'
 
-const GRADER_LOGOS = { PSA: 1, BGS: 1, CGC: 1, SGC: 1, HGA: 1 };
+const GRADER_LOGOS = { PSA: 1, BGS: 1, CGC: 1, HGA: 1 };
 
 function gradeLabel(grader, grade) {
   if (grade === 10.5) {

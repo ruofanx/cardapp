@@ -49,8 +49,8 @@ class CardLookupResult:
                                               # round-trips. None when PC has nothing.
                                               # Keys: "ungraded", "grade_7..9_5",
                                               # "psa_10", "cgc_10", "cgc_10_pristine",
-                                              # "bgs_10", "bgs_10_black", "sgc_10",
-                                              # "sgc_10_pristine", plus "source"+"url".
+                                              # "bgs_10", "bgs_10_black",
+                                              # plus "source"+"url".
 
     def to_dict(self):
         return asdict(self)
@@ -603,8 +603,6 @@ _PC_LABEL_TO_KEY: dict[str, str] = {
     "CGC 10 Pristine":  "cgc_10_pristine",
     "BGS 10":           "bgs_10",
     "BGS 10 Black":     "bgs_10_black",
-    "SGC 10":           "sgc_10",
-    "SGC 10 Pristine":  "sgc_10_pristine",
 }
 
 
