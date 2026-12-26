@@ -221,8 +221,13 @@ async def median_relevant_price(
     marketplace: str = DEFAULT_MARKETPLACE,
     sort: Optional[str] = None,
     nm_only: bool = False,
+    min_samples: int = 3,
 ) -> Optional[dict]:
     """Trim-median of active-listing prices for this card.
+
+    `min_samples`: fewest matching listings to trust. Graded lookups of rare
+    slabs pass a lower value — a single exact "TAG 10" listing beats a
+    multiplier guess that can be off by 10x.
 
     `nm_only` (raw cards): drop titles that advertise a lower condition
     (LP/MP/HP/damaged) so the median is comparable to an NM baseline.
@@ -339,7 +344,7 @@ async def median_relevant_price(
             continue
         relevant.append(it)
 
-    if len(relevant) < 3:
+    if len(relevant) < min_samples:
         return None
 
     prices = sorted(it.price_usd for it in relevant)
