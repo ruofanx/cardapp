@@ -306,18 +306,11 @@ async def median_relevant_price(
         # TAG is a US grader; ACE is UK. Pair those names with a grade so
         # "Tag Team" / "ACE SPEC" raw titles stay in the sample, while
         # two-digit slabs ("TAG 10", "ACE 10", "TAG 10.5") are excluded.
-        from pricing_engine import title_looks_graded, title_mentions_grader
+        from pricing_engine import title_looks_graded, graded_title_matches
         if not grade_company and title_looks_graded(it.title):
             continue
-        if grade_company and not title_mentions_grader(it.title, grade_company):
-            continue
-        if grade_company and grade is not None:
-            from pricing_engine import format_grade
-            grade_txt = format_grade(grade)
-            if grade_txt == "10.5":
-                if not re.search(r"\b(10\.5|pristine|black label)\b", t):
-                    continue
-            elif not re.search(rf"(?<!\d){re.escape(grade_txt)}(?!\d)", t):
+        if grade_company:
+            if not graded_title_matches(grade_company, grade, t):
                 continue
         if nm_only and not grade_company and (
             _COND_LP_RE.search(it.title) or _COND_MP_RE.search(it.title)

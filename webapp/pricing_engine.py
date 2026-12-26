@@ -217,6 +217,25 @@ def number_in_title(card_number: str | None, title: str) -> bool:
     return False
 
 
+def graded_title_matches(company: Optional[str], grade, title_lower: str) -> bool:
+    """True when the title names this grader *directly followed by* this grade
+    ("TAG 10", "PSA-9", "CGC 10 Pristine", "TAG Grade 10"). Checking the grader
+    and the grade independently let raw cards pass ("tag" and "10" both appear
+    somewhere in the title), dragging graded medians down to raw prices."""
+    if not company:
+        return True
+    comp = re.escape(company.lower())
+    if grade is None:
+        return bool(re.search(rf"(?<!\w){comp}(?!\w)", title_lower))
+    gt = format_grade(grade)
+    gap = r"[\s\-:#]*(?:grading\s*|grade\s*|graded\s*)?[\s\-:#]*"
+    if gt == "10.5":
+        return bool(re.search(
+            rf"(?<!\w){comp}{gap}(?:10\.5|10\s*pristine|10\s*black\s*label|pristine|black\s*label)(?!\d)",
+            title_lower))
+    return bool(re.search(rf"(?<!\w){comp}{gap}{re.escape(gt)}(?![\d.]*\d)", title_lower))
+
+
 def build_ebay_query_string(query: CardQuery) -> str:
     parts = list(query.card.search_terms())
     if query.is_graded:
@@ -470,19 +489,12 @@ def is_relevant_title(title: str, query: CardQuery) -> bool:
         if title_looks_graded(title):
             return False
     if query.is_graded:
-        # TAG/ACE must be paired with a grade so "Tag Team" / "ACE SPEC"
-        # do not count as that grader. Other companies keep a word match.
-        if query.grade_company and not title_mentions_grader(title, query.grade_company):
+        # Grader and grade must be adjacent ("TAG 10"), not merely both
+        # present. Word bounds keep "ace" from matching "space"; adjacency
+        # keeps "Tag Team" / "ACE SPEC" from matching TAG/ACE slabs.
+        if query.grade_company and not graded_title_matches(
+                query.grade_company, query.grade or None, t):
             return False
-        if query.grade:
-            grade_txt = format_grade(query.grade)
-            # 10.5 is the sentinel for CGC/BGS/TAG top grades. Listings say
-            # "Pristine" or "Black Label", not "10.5".
-            if grade_txt == "10.5":
-                if not re.search(r"\b(10\.5|pristine|black label)\b", t):
-                    return False
-            elif not re.search(rf"(?<!\d){re.escape(grade_txt)}(?!\d)", t):
-                return False
 
     # Condition filter — only applied to raw (ungraded) queries.
     # NM: reject titles that explicitly mention a lower condition.
