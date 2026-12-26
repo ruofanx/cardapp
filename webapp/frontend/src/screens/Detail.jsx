@@ -33,6 +33,9 @@ function gradeButtonLabel(grader, grade) {
 
 // Full label used in chips / detail strings (e.g. "BGS 10 Black Label").
 function fullGradeLabel(grader, grade) {
+  // Saved cards can be flagged graded with no grade value; don't print "null".
+  if (grade == null) return grader ? `${grader} (no grade)` : 'Graded';
+  if (!grader) return `Grade ${grade}`;
   if (grade === 10.5) {
     if (grader === 'BGS') return 'BGS 10 Black Label';
     return `${grader} 10 Pristine`;
