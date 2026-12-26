@@ -309,7 +309,8 @@ async def median_relevant_price(
             r'(?<!\w)(psa|cgc|bgs|sgc|tag\s*\d|ace\s*\d|graded)\b', t
         ):
             continue
-        if grade_company and grade_company.lower() not in t:
+        if grade_company and not re.search(
+                rf'\b{re.escape(grade_company.lower())}\b', t):
             continue
         if grade_company and grade is not None:
             from pricing_engine import format_grade

@@ -983,7 +983,7 @@ function ScanResultSheet({ candidates, tweaks, capturedPhotoUrl, capturedPhotoFi
               <div className="row" style={{ gap: 8 }}>
                 <div style={{ flex: 1 }}>
                   <SegmentedControl
-                    options={['PSA','CGC','BGS','SGC'].map(g => ({ value: g, label: g }))}
+                    options={['PSA','CGC','BGS','TAG','ACE'].map(g => ({ value: g, label: g }))}
                     value={grader} onChange={setGrader} size="sm"
                   />
                 </div>

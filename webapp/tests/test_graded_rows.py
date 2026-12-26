@@ -14,10 +14,19 @@ def test_special_tens_have_own_rows():
 
 
 def test_grader_specific_tens_not_conflated():
-    rows = {pcl.GRADE_TO_PC_ROW[(g, 10)] for g in ("PSA", "CGC", "BGS", "SGC")}
-    assert rows == {"PSA 10", "CGC 10", "BGS 10", "SGC 10"}
+    rows = {pcl.GRADE_TO_PC_ROW[(g, 10)] for g in ("PSA", "CGC", "BGS")}
+    assert rows == {"PSA 10", "CGC 10", "BGS 10"}
 
 
 def test_low_psa_grades_mapped():
     assert pcl.GRADE_TO_PC_ROW[("PSA", 6)] == "Grade 6"
     assert pcl.GRADE_TO_PC_ROW[("PSA", 5)] == "Grade 5"
+
+
+def test_sgc_removed_and_tag_ace_have_no_grade10_rows():
+    assert not any(g == "SGC" for g, _ in pcl.GRADE_TO_PC_ROW)
+    # No PriceCharting grade-10 SKU for TAG/ACE -> multiplier estimate path.
+    assert ("TAG", 10) not in pcl.GRADE_TO_PC_ROW
+    assert ("ACE", 10) not in pcl.GRADE_TO_PC_ROW
+    assert pcl.GRADE_TO_PC_ROW[("TAG", 9)] == "Grade 9"
+    assert pcl.GRADE_TO_PC_ROW[("ACE", 9)] == "Grade 9"

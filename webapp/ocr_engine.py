@@ -289,7 +289,7 @@ LANGUAGE DETECTION:
   card. When in doubt, return "Holo" / "Unlimited" / null — NEVER guess
   "1st Edition" just because the card looks vintage.
 
-GRADED-SLAB LABELS (PSA, CGC, BGS, SGC): the label sits ABOVE the card image.
+GRADED-SLAB LABELS (PSA, CGC, BGS, TAG, ACE): the label sits ABOVE the card image.
 Read it carefully — it tells you the set and variant explicitly. Common
 abbreviations and their meanings:
   FA = Full Art         SAR = Special Art Rare / Special Illustration Rare

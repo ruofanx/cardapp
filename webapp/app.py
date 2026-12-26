@@ -1151,8 +1151,10 @@ RAW_CONDITION_MULTIPLIERS = {
 # Note: 10.5 is the sentinel for special top grades that sit ABOVE 10 Gem Mint:
 #   CGC 10.5 = "10 Pristine"     (CGC's perfect-card grade)
 #   BGS 10.5 = "10 Black Label"  (all sub-grades = 10; vanishingly rare)
-#   SGC 10.5 = "10 Pristine"     (SGC's perfect-card grade)
-# PSA does not have a grade above 10, so PSA 10.5 is not defined.
+#   TAG 10.5 = "10 Pristine"     (TAG's top tier, 990+/1000 on its score)
+# PSA and ACE have no grade above 10, so 10.5 is not defined for them.
+# TAG and ACE have no PriceCharting rows at grade 10; these multipliers are
+# rule-of-thumb estimates until live sold data is wired in.
 GRADED_MULTIPLIERS = {
     # Modern (post-EX era, ~2003+) grading premiums. Used as the default
     # fallback when PriceCharting has nothing for the card.
@@ -1177,13 +1179,18 @@ GRADED_MULTIPLIERS = {
     ("BGS",  9.5):   2.90,    # close to PSA 9.5 — BGS 9.5 is well-respected
     ("BGS",  9):     1.50,
     ("BGS",  8):     0.80,
-    # SGC — smaller market, trades at a discount everywhere. SGC 10 Pristine
-    # (sentinel 10.5) is a niche premium.
-    ("SGC",  10.5):  4.20,
-    ("SGC",  10):    3.40,
-    ("SGC",  9.5):   2.20,
-    ("SGC",  9):     1.30,
-    ("SGC",  8):     0.70,
+    # TAG — newer, digitally-scored grader. TAG 10 Pristine (sentinel 10.5)
+    # trades close to PSA 10; plain TAG 10 (Gem Mint) sits at a discount.
+    ("TAG",  10.5):  3.80,
+    ("TAG",  10):    3.00,
+    ("TAG",  9.5):   2.00,
+    ("TAG",  9):     1.25,
+    ("TAG",  8):     0.70,
+    # ACE — UK grader, smaller market; trades at a discount to CGC.
+    ("ACE",  10):    2.60,
+    ("ACE",  9.5):   1.80,
+    ("ACE",  9):     1.10,
+    ("ACE",  8):     0.60,
 }
 
 # VINTAGE multipliers (WotC + e-Card era, pre-2003). Grading premiums are
@@ -1210,11 +1217,15 @@ GRADED_MULTIPLIERS_VINTAGE = {
     ("BGS",  9.5):   4.20,
     ("BGS",  9):     2.40,
     ("BGS",  8):     1.20,
-    ("SGC",  10.5):  7.50,
-    ("SGC",  10):    5.50,
-    ("SGC",  9.5):   3.20,
-    ("SGC",  9):     2.00,
-    ("SGC",  8):     1.00,
+    ("TAG",  10.5):  8.00,
+    ("TAG",  10):    5.50,
+    ("TAG",  9.5):   3.20,
+    ("TAG",  9):     2.00,
+    ("TAG",  8):     1.00,
+    ("ACE",  10):    5.00,
+    ("ACE",  9.5):   3.00,
+    ("ACE",  9):     1.80,
+    ("ACE",  8):     0.90,
 }
 
 # Sets that count as "vintage" for the multiplier selector. Used when the
@@ -1567,7 +1578,7 @@ async def refresh_price(req: RefreshPriceRequest, account: dict = Depends(get_cu
         if mult is None:
             raise HTTPException(400,
                 f"unsupported grade {req.grade_company} {req.grade}. "
-                f"Try a standard grade like PSA 10, CGC 9, BGS 9.5.")
+                f"Try a standard grade like PSA 10, CGC 9, BGS 9.5, TAG 10, ACE 9.")
         era_tag = "vintage" if _is_vintage_card(req.set_name, req.variant) else "modern"
         estimated = round(nm_price * mult, 2)
         return {
