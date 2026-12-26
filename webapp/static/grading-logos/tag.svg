@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 72 28">
+  <!-- TAG charcoal background -->
+  <rect width="72" height="28" fill="#1C1C1C" rx="2"/>
+  <!-- Cyan accent bar at top -->
+  <rect x="0" y="0" width="72" height="3" fill="#2EC4B6" rx="2"/>
+  <!-- TAG text -->
+  <text x="36" y="21" text-anchor="middle" fill="white"
+    font-family="Arial Black, Impact, sans-serif"
+    font-weight="900" font-size="16" letter-spacing="2">TAG</text>
+</svg>

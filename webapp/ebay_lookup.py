@@ -301,7 +301,7 @@ async def lookup_recent_n_mean(
 
     Works for both raw (NM/LP/MP/HP/DMG) and graded queries — the underlying
     `lookup_sold_listings` already builds the right query string (including
-    "PSA 10" terms for graded, "-PSA -BGS -CGC -SGC -graded -slab" exclusions
+    "PSA 10" terms for graded, "-PSA -BGS -CGC -SGC -TAG -ACE -graded -slab" exclusions
     for raw) and runs `is_relevant_title` to drop proxies, lots, and
     mismatched-grader listings.
 

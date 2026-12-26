@@ -43,7 +43,7 @@ function useCompactLayout() {
   return compact
 }
 
-const GRADER_LOGOS = { PSA: 1, BGS: 1, CGC: 1, HGA: 1 };
+const GRADER_LOGOS = { PSA: 1, BGS: 1, CGC: 1, HGA: 1, TAG: 1, ACE: 1 };
 
 function gradeLabel(grader, grade) {
   if (grade === 10.5) {

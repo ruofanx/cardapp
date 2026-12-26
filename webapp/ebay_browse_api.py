@@ -303,14 +303,13 @@ async def median_relevant_price(
         if language.lower() in ("japanese", "chinese") and "korean" in t:
             continue
         # Drop graded listings unless the user explicitly wanted graded.
-        # (?<!\w) catches "PSA10" (no space) as well as "PSA 10".
-        # TAG/ACE are JP graders. "graded" catches generic grading language.
-        if not grade_company and re.search(
-            r'(?<!\w)(psa|cgc|bgs|sgc|tag\s*\d|ace\s*\d|graded)\b', t
-        ):
+        # TAG is a US grader; ACE is UK. Pair those names with a grade so
+        # "Tag Team" / "ACE SPEC" raw titles stay in the sample, while
+        # two-digit slabs ("TAG 10", "ACE 10", "TAG 10.5") are excluded.
+        from pricing_engine import title_looks_graded, graded_title_matches
+        if not grade_company and title_looks_graded(it.title):
             continue
         if grade_company:
-            from pricing_engine import graded_title_matches
             if not graded_title_matches(grade_company, grade, t):
                 continue
         if nm_only and not grade_company and (
