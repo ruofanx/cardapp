@@ -11,8 +11,8 @@
     "open:ios": "npx cap open ios"
   },
   "dependencies": {
-    "@capacitor/core": "^8.4.1",
-    "@capacitor/ios": "^8.4.1",
+    "@capacitor/core": "^8.7.2",
+    "@capacitor/ios": "^8.7.2",
     "@revenuecat/purchases-capacitor": "^13.3.0",
     "@supabase/supabase-js": "^2.49.8",
     "qrcode": "^1.5.4",
@@ -20,7 +20,7 @@
     "react-dom": "^18.3.1"
   },
   "devDependencies": {
-    "@capacitor/cli": "^8.4.1",
+    "@capacitor/cli": "^8.7.2",
     "@vitejs/plugin-react": "^4.3.4",
     "typescript": "^6.0.3",
     "vite": "^6.3.5"
