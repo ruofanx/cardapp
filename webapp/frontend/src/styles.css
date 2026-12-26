@@ -114,6 +114,92 @@ input, select, textarea { font: inherit; color: inherit; font-size: max(16px, 1e
 }
 .screen-scroll::-webkit-scrollbar { display: none; }
 
+/* Binder / Collection chrome.
+ * Desktop keeps the full always-visible filter stack. Compact layout
+ * (class `.browse-compact` on `.screen`) pins only the slim Collection
+ * nav and lets search / stats / chips / sort scroll away with the cards.
+ * The class is set from JS so Capacitor, foldables, and coarse-pointer
+ * devices get these rules even when the viewport is wider than 700px. */
+.browse-search {
+  padding: 0 16px 12px;
+}
+.browse-search-field {
+  background: var(--bg-2);
+  border-radius: 12px;
+  padding: 10px 12px;
+  min-height: 44px;
+}
+.browse-chip-row {
+  padding: 0 16px 12px;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+.browse-chip-row::-webkit-scrollbar { display: none; }
+.browse-chip {
+  padding: 6px 12px;
+  border-radius: 999px;
+  flex-shrink: 0;
+  font-size: 12px;
+  font-weight: 600;
+  border: 1px solid var(--hairline-soft);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 32px;
+}
+.browse-compact-stats {
+  padding: 2px 16px 12px;
+  gap: 10px;
+  flex-wrap: wrap;
+  color: var(--ink-3);
+  font-size: 13px;
+  font-weight: 500;
+}
+.browse-compact-stats strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+.browse-compact-stats .browse-stat-value {
+  color: var(--accent);
+}
+.browse-view-sort {
+  padding: 0 16px 8px;
+  justify-content: space-between;
+}
+.browse-scroll-chrome {
+  padding-top: 4px;
+}
+.browse-nav-btn {
+  min-width: 44px;
+  min-height: 44px;
+  display: grid;
+  place-items: center;
+  color: var(--ink-2);
+}
+.browse-compact-nav {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 44px;
+  padding: 4px 8px 4px 16px;
+  background: var(--bg);
+  border-bottom: 1px solid var(--hairline-soft);
+}
+.browse-compact-nav-title {
+  font-weight: 600;
+  font-size: 17px;
+  letter-spacing: -0.02em;
+  min-width: 0;
+}
+.screen.browse-compact .browse-search { padding: 8px 16px 10px; }
+.screen.browse-compact .browse-chip { min-height: 36px; padding: 8px 12px; }
+.screen.browse-compact .browse-view-sort { padding-bottom: 10px; }
+.screen.browse-compact .browse-nav-btn { min-width: 40px; min-height: 40px; }
+
 /* Foil sheen background (for chase cards, scan button, etc) */
 .foil {
   background:

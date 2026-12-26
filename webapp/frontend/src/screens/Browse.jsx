@@ -1,10 +1,49 @@
 /* Browse / Collection — search + filter + grid */
 
-import React, { useState, useMemo, useEffect } from 'react'
+import React, { useState, useMemo, useEffect, useRef } from 'react'
 import api from '../api.js'
 import { CardArt, Icon, Price, fmtPrice, NavBar, ProductTypeBadge, tagNamesOf, SegmentedControl } from '../components.jsx'
 
-const GRADER_LOGOS = { PSA: 1, BGS: 1, CGC: 1, HGA: 1 };
+// Folded phones are <700px, but an unfolded foldable or landscape phone is
+// wider than that and used to fall back to the desktop fixed-header layout.
+// Native Capacitor always uses compact chrome; browsers do too on touch /
+// coarse pointers and on viewports up to typical tablet / unfolded widths.
+const COMPACT_MQ = '(max-width: 1024px), (pointer: coarse)'
+
+function isAppleTouchDevice() {
+  const ua = navigator.userAgent || ''
+  if (/iPhone|iPad|iPod/.test(ua)) return true
+  // iPadOS desktop UA still exposes touch points.
+  return navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1
+}
+
+function readCompactLayout() {
+  if (typeof window === 'undefined') return false
+  if (window.Capacitor?.isNativePlatform?.()) return true
+  if (window.Capacitor?.getPlatform?.() === 'ios') return true
+  if (isAppleTouchDevice()) return true
+  return window.matchMedia(COMPACT_MQ).matches
+}
+
+function useCompactLayout() {
+  const [compact, setCompact] = useState(readCompactLayout)
+  useEffect(() => {
+    const mq = window.matchMedia(COMPACT_MQ)
+    const onChange = () => setCompact(readCompactLayout())
+    onChange()
+    mq.addEventListener('change', onChange)
+    window.addEventListener('resize', onChange)
+    window.visualViewport?.addEventListener('resize', onChange)
+    return () => {
+      mq.removeEventListener('change', onChange)
+      window.removeEventListener('resize', onChange)
+      window.visualViewport?.removeEventListener('resize', onChange)
+    }
+  }, [])
+  return compact
+}
+
+const GRADER_LOGOS = { PSA: 1, BGS: 1, CGC: 1, SGC: 1, HGA: 1 };
 
 function gradeLabel(grader, grade) {
   if (grade === 10.5) {
@@ -55,6 +94,14 @@ function BrowseScreen({ tweaks, navigate, collection, reloadCollection, removeCa
   const [setIds, setSetIds] = useState({});       // normName -> TCGdex set id
   const [confirmDeleteId, setConfirmDeleteId] = useState(null);
   const [refreshingId, setRefreshingId] = useState(null);
+  const compact = useCompactLayout();
+  const scrollRef = useRef(null);
+  const searchRef = useRef(null);
+
+  const jumpToSearch = () => {
+    scrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+    window.setTimeout(() => searchRef.current?.focus(), 220);
+  };
 
   const handleRefreshPrice = async (c) => {
     if (!refreshPrice || refreshingId) return;
@@ -223,150 +270,191 @@ function BrowseScreen({ tweaks, navigate, collection, reloadCollection, removeCa
   );
 
   const total = items.reduce((s, c) => s + c.usd, 0);
+  const setCount = new Set(items.map(c => c.set).filter(Boolean)).size;
+  const gradedCount = items.filter(c => c.is_graded).length;
+  const foilCount = items.filter(c => c.holo).length;
+  const showGradedStat = items.some(c => c.is_graded);
 
-  return (
-    <div className="screen">
-      <NavBar
-        large
-        title="Collection"
-        right={<>
-          <button className="tap" onClick={() => navigate('rankings')} style={{ color: 'var(--ink-2)' }}><Icon name="arrow-up" size={20}/></button>
-          <button className="tap" onClick={() => reloadCollection && reloadCollection()} style={{ color: 'var(--ink-2)' }}><Icon name="refresh" size={20}/></button>
-          <button className="tap" onClick={() => navigate('scan')} style={{ color: 'var(--ink-2)' }}><Icon name="plus" size={22}/></button>
-        </>}
+  const searchField = (
+    <div className="browse-search">
+      <div className="row gap-2 browse-search-field">
+        <Icon name="search" size={18} style={{ color: 'var(--ink-3)' }}/>
+        <input
+          ref={searchRef}
+          value={query}
+          onChange={e => setQuery(e.target.value)}
+          placeholder={`Search ${collection?.length || 0} cards · sets · numbers`}
+          style={{
+            flex: 1, background: 'transparent', border: 0, outline: 'none',
+            fontSize: 16, color: 'var(--ink)',
+          }}
+        />
+        {query && <button className="tap" onClick={() => setQuery('')} style={{ color: 'var(--ink-3)', minWidth: 32, minHeight: 32, display: 'grid', placeItems: 'center' }}><Icon name="x" size={16}/></button>}
+      </div>
+    </div>
+  );
+
+  const filterChips = (
+    <div className="row browse-chip-row">
+      {[
+        { id: 'all', label: 'All' },
+        { id: 'cards', label: 'Cards' },
+        { id: 'sealed', label: 'Sealed' },
+        { id: 'foil', label: 'Foil only' },
+        { id: 'jp', label: 'JP' },
+        { id: 'graded', label: 'Graded' },
+        { id: 'unpriced', label: 'Unpriced' },
+        { id: 'dupes', label: 'Dupes' },
+        { id: 'wishlist', label: 'Wishlist', count: wishlistCount },
+      ].map(f => (
+        <button key={f.id} className="tap browse-chip" onClick={() => setFilter(f.id)} style={{
+          background: filter === f.id ? 'var(--ink)' : 'var(--bg-2)',
+          color: filter === f.id ? 'var(--bg)' : 'var(--ink-2)',
+          borderColor: filter === f.id ? 'var(--ink)' : 'var(--hairline-soft)',
+        }}>
+          {f.label}
+          {f.count != null && f.count > 0 && (
+            <span className="mono" style={{
+              fontSize: 10, opacity: 0.7, fontWeight: 700,
+            }}>{f.count}</span>
+          )}
+        </button>
+      ))}
+    </div>
+  );
+
+  const tagChips = allTags.length > 0 && (
+    <div className="row browse-chip-row" style={{ alignItems: 'center' }}>
+      <span style={{ fontSize: 10, color: 'var(--ink-3)', fontWeight: 600, letterSpacing: '0.06em', textTransform: 'uppercase', flexShrink: 0, marginRight: 2 }}>
+        Tags
+      </span>
+      {selectedTags.size > 0 && (
+        <button className="tap browse-chip" onClick={clearTags} style={{
+          background: 'transparent', color: 'var(--ink-3)',
+          fontSize: 11, borderStyle: 'dashed',
+        }}>Clear</button>
+      )}
+      {allTags.map(({ display, count }) => {
+        const active = selectedTags.has(display.toLowerCase());
+        return (
+          <button key={display} className="tap browse-chip" onClick={() => toggleTag(display)} style={{
+            background: active ? 'var(--accent-soft)' : 'var(--bg-2)',
+            color: active ? 'var(--accent)' : 'var(--ink-2)',
+            borderColor: active ? 'transparent' : 'var(--hairline-soft)',
+            gap: 4,
+          }}>
+            <span>#{display}</span>
+            <span className="mono" style={{ fontSize: 10, opacity: 0.7 }}>{count}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+
+  const viewSortBar = (
+    <div className="row browse-view-sort">
+      <SegmentedControl
+        options={[{ value: 'grid', label: 'Grid' }, { value: 'list', label: 'List' }, { value: 'set', label: 'Set' }]}
+        value={view}
+        onChange={(v) => { setView(v); exitSelectMode(); }}
+        size="sm"
       />
-
-      {/* Stats strip */}
-      <div className="row" style={{ padding: '0 16px 14px', gap: 8 }}>
-        <Stat label="Cards" value={items.length} mono/>
-        <Stat label="Value" value={fmtPrice(total, cur === 'BOTH' ? 'USD' : cur, { decimals: 0 })} mono accent/>
-        <Stat label="Sets" value={new Set(items.map(c => c.set).filter(Boolean)).size} mono/>
-        {items.some(c => c.is_graded) ? (
-          <Stat label="Graded" value={items.filter(c => c.is_graded).length} mono/>
-        ) : (
-          <Stat label="Foil" value={items.filter(c => c.holo).length} mono/>
+      <div className="row gap-2">
+        {removeCard && !selectMode && items.length > 0 && (
+          <button className="tap" onClick={() => setSelectMode(true)} style={{
+            fontSize: 11, color: 'var(--ink-3)', padding: '4px 8px', borderRadius: 6,
+            background: 'var(--bg-2)', minHeight: 32,
+          }}>Select</button>
+        )}
+        {!selectMode && (
+          <button className="tap row gap-1" onClick={() => {
+            const cycle = { value: 'recent', recent: 'az', az: 'change', change: 'paid', paid: 'value' };
+            setSort(s => cycle[s] || 'value');
+          }} style={{ fontSize: 12, color: 'var(--ink-3)', minHeight: 32 }}>
+            {sort === 'value' ? 'Sort: Value' : sort === 'recent' ? 'Sort: Recent' : sort === 'az' ? 'Sort: A–Z' : sort === 'change' ? 'Sort: Change' : 'Sort: Paid'} <Icon name="chevron-down" size={14}/>
+          </button>
+        )}
+        {selectMode && (
+          <button className="tap" onClick={exitSelectMode} style={{
+            fontSize: 12, color: 'var(--ink-3)', padding: '4px 8px', borderRadius: 6, minHeight: 32,
+          }}>Cancel</button>
         )}
       </div>
+    </div>
+  );
 
-      {/* Search */}
-      <div style={{ padding: '0 16px 12px' }}>
-        <div className="row gap-2" style={{
-          background: 'var(--bg-2)', borderRadius: 12, padding: '10px 12px',
-        }}>
-          <Icon name="search" size={18} style={{ color: 'var(--ink-3)' }}/>
-          <input
-            value={query}
-            onChange={e => setQuery(e.target.value)}
-            placeholder={`Search ${collection?.length || 0} cards · sets · numbers`}
-            style={{
-              flex: 1, background: 'transparent', border: 0, outline: 'none',
-              fontSize: 14, color: 'var(--ink)',
-            }}
-          />
-          {query && <button className="tap" onClick={() => setQuery('')} style={{ color: 'var(--ink-3)' }}><Icon name="x" size={16}/></button>}
+  const desktopStats = (
+    <div className="row" style={{ padding: '0 16px 14px', gap: 8 }}>
+      <Stat label="Cards" value={items.length} mono/>
+      <Stat label="Value" value={fmtPrice(total, cur === 'BOTH' ? 'USD' : cur, { decimals: 0 })} mono accent/>
+      <Stat label="Sets" value={setCount} mono/>
+      {showGradedStat ? (
+        <Stat label="Graded" value={gradedCount} mono/>
+      ) : (
+        <Stat label="Foil" value={foilCount} mono/>
+      )}
+    </div>
+  );
+
+  const compactStats = (
+    <div className="row browse-compact-stats">
+      <span><strong className="mono">{items.length}</strong> cards</span>
+      <span className="browse-stat-value mono">{fmtPrice(total, cur === 'BOTH' ? 'USD' : cur, { decimals: 0 })}</span>
+      <span><strong className="mono">{setCount}</strong> sets</span>
+      {showGradedStat ? (
+        <span><strong className="mono">{gradedCount}</strong> graded</span>
+      ) : (
+        <span><strong className="mono">{foilCount}</strong> foil</span>
+      )}
+    </div>
+  );
+
+  return (
+    <div className={`screen${compact ? ' browse-compact' : ''}`}>
+      {compact ? (
+        <div className="browse-compact-nav">
+          <div className="browse-compact-nav-title">Collection</div>
+          <div className="row">
+            <button className="tap browse-nav-btn" onClick={jumpToSearch} aria-label="Search collection" style={{ color: query ? 'var(--accent)' : undefined }}>
+              <Icon name="search" size={20}/>
+            </button>
+            <button className="tap browse-nav-btn" onClick={() => navigate('rankings')} aria-label="Rankings"><Icon name="arrow-up" size={20}/></button>
+            <button className="tap browse-nav-btn" onClick={() => reloadCollection && reloadCollection()} aria-label="Refresh collection"><Icon name="refresh" size={20}/></button>
+            <button className="tap browse-nav-btn" onClick={() => navigate('scan')} aria-label="Add card"><Icon name="plus" size={22}/></button>
+          </div>
         </div>
-      </div>
-
-      {/* Filter chips */}
-      <div className="row" style={{ padding: '0 16px 12px', gap: 6, overflowX: 'auto', scrollbarWidth: 'none' }}>
-        {[
-          { id: 'all', label: 'All' },
-          { id: 'cards', label: 'Cards' },
-          { id: 'sealed', label: 'Sealed' },
-          { id: 'foil', label: 'Foil only' },
-          { id: 'jp', label: 'JP' },
-          { id: 'graded', label: 'Graded' },
-          { id: 'unpriced', label: 'Unpriced' },
-          { id: 'dupes', label: 'Dupes' },
-          { id: 'wishlist', label: 'Wishlist', count: wishlistCount },
-        ].map(f => (
-          <button key={f.id} className="tap" onClick={() => setFilter(f.id)} style={{
-            padding: '6px 12px', borderRadius: 999, flexShrink: 0,
-            background: filter === f.id ? 'var(--ink)' : 'var(--bg-2)',
-            color: filter === f.id ? 'var(--bg)' : 'var(--ink-2)',
-            fontSize: 12, fontWeight: 600,
-            border: '1px solid var(--hairline-soft)',
-            borderColor: filter === f.id ? 'var(--ink)' : 'var(--hairline-soft)',
-            display: 'inline-flex', alignItems: 'center', gap: 5,
-          }}>
-            {f.label}
-            {f.count != null && f.count > 0 && (
-              <span className="mono" style={{
-                fontSize: 10, opacity: 0.7, fontWeight: 700,
-              }}>{f.count}</span>
-            )}
-          </button>
-        ))}
-      </div>
-
-      {/* Tag filter — multi-select. Only rendered when the user has tags
-          somewhere in the collection. Selecting two chips narrows to cards
-          with BOTH tags. */}
-      {allTags.length > 0 && (
-        <div className="row" style={{ padding: '0 16px 12px', gap: 6, alignItems: 'center', overflowX: 'auto', scrollbarWidth: 'none' }}>
-          <span style={{ fontSize: 10, color: 'var(--ink-3)', fontWeight: 600, letterSpacing: '0.06em', textTransform: 'uppercase', flexShrink: 0, marginRight: 2 }}>
-            Tags
-          </span>
-          {selectedTags.size > 0 && (
-            <button className="tap" onClick={clearTags} style={{
-              padding: '6px 10px', borderRadius: 999, flexShrink: 0,
-              background: 'transparent', color: 'var(--ink-3)',
-              fontSize: 11, fontWeight: 600,
-              border: '1px dashed var(--hairline-soft)',
-            }}>Clear</button>
-          )}
-          {allTags.map(({ display, count }) => {
-            const active = selectedTags.has(display.toLowerCase());
-            return (
-              <button key={display} className="tap" onClick={() => toggleTag(display)} style={{
-                padding: '6px 10px', borderRadius: 999, flexShrink: 0,
-                background: active ? 'var(--accent-soft)' : 'var(--bg-2)',
-                color: active ? 'var(--accent)' : 'var(--ink-2)',
-                fontSize: 12, fontWeight: 600,
-                border: '1px solid',
-                borderColor: active ? 'transparent' : 'var(--hairline-soft)',
-                display: 'inline-flex', alignItems: 'center', gap: 4,
-              }}>
-                <span>#{display}</span>
-                <span className="mono" style={{ fontSize: 10, opacity: 0.7 }}>{count}</span>
-              </button>
-            );
-          })}
-        </div>
+      ) : (
+        <NavBar
+          large
+          title="Collection"
+          right={<>
+            <button className="tap browse-nav-btn" onClick={() => navigate('rankings')} aria-label="Rankings"><Icon name="arrow-up" size={20}/></button>
+            <button className="tap browse-nav-btn" onClick={() => reloadCollection && reloadCollection()} aria-label="Refresh collection"><Icon name="refresh" size={20}/></button>
+            <button className="tap browse-nav-btn" onClick={() => navigate('scan')} aria-label="Add card"><Icon name="plus" size={22}/></button>
+          </>}
+        />
       )}
 
-      {/* View + sort */}
-      <div className="row" style={{ padding: '0 16px 8px', justifyContent: 'space-between' }}>
-        <SegmentedControl
-          options={[{ value: 'grid', label: 'Grid' }, { value: 'list', label: 'List' }, { value: 'set', label: 'Set' }]}
-          value={view}
-          onChange={(v) => { setView(v); exitSelectMode(); }}
-          size="sm"
-        />
-        <div className="row gap-2">
-          {removeCard && !selectMode && items.length > 0 && (
-            <button className="tap" onClick={() => setSelectMode(true)} style={{
-              fontSize: 11, color: 'var(--ink-3)', padding: '4px 8px', borderRadius: 6,
-              background: 'var(--bg-2)',
-            }}>Select</button>
-          )}
-          {!selectMode && (
-            <button className="tap row gap-1" onClick={() => {
-              const cycle = { value: 'recent', recent: 'az', az: 'change', change: 'paid', paid: 'value' };
-              setSort(s => cycle[s] || 'value');
-            }} style={{ fontSize: 12, color: 'var(--ink-3)' }}>
-              {sort === 'value' ? 'Sort: Value' : sort === 'recent' ? 'Sort: Recent' : sort === 'az' ? 'Sort: A–Z' : sort === 'change' ? 'Sort: Change' : 'Sort: Paid'} <Icon name="chevron-down" size={14}/>
-            </button>
-          )}
-          {selectMode && (
-            <button className="tap" onClick={exitSelectMode} style={{
-              fontSize: 12, color: 'var(--ink-3)', padding: '4px 8px', borderRadius: 6,
-            }}>Cancel</button>
-          )}
-        </div>
-      </div>
+      {/* Desktop keeps the full always-visible stack. Compact iOS / foldable
+          layout pins only the slim Collection nav; search, stats, chips,
+          and sort scroll away with the cards. */}
+      {!compact && desktopStats}
+      {!compact && searchField}
+      {!compact && filterChips}
+      {!compact && tagChips}
+      {!compact && viewSortBar}
+      {compact && selectMode && viewSortBar}
 
-      <div className="screen-scroll" style={{ paddingBottom: selectMode ? 88 : 24 }}>
+      <div className="screen-scroll" ref={scrollRef} style={{ paddingBottom: selectMode ? 88 : 24 }}>
+        {compact && (
+          <div className="browse-scroll-chrome">
+            {searchField}
+            {compactStats}
+            {filterChips}
+            {tagChips}
+            {!selectMode && viewSortBar}
+          </div>
+        )}
         {items.length === 0 && (
           <div className="col" style={{ alignItems: 'center', padding: '40px 24px', gap: 12 }}>
             <div className="foil-soft" style={{ width: 64, height: 64, borderRadius: 14 }}/>
