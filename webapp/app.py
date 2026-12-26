@@ -2366,9 +2366,32 @@ def serve_upload(filename: str):
     )
 
 
+# iOS WKWebView (and the Capacitor shell, which loads this Railway origin)
+# will keep a cached index.html unless the response forbids it. Hashed
+# /assets/* files stay cacheable via ETag; only the HTML shell must refresh
+# so a deploy actually reaches the phone after force-quit.
+_INDEX_CACHE_HEADERS = {
+    "Cache-Control": "no-cache, no-store, must-revalidate",
+    "Pragma": "no-cache",
+    "Expires": "0",
+}
+
+
+def _index_response():
+    return FileResponse(
+        str(FRONTEND_DIR / "index.html"),
+        headers=_INDEX_CACHE_HEADERS,
+    )
+
+
 @app.get("/")
 def index():
-    return FileResponse(str(FRONTEND_DIR / "index.html"))
+    return _index_response()
+
+
+@app.get("/index.html")
+def index_html():
+    return _index_response()
 
 
 # Serves frontend assets from FRONTEND_DIR at the site root. Must be
