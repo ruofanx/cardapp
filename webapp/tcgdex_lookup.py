@@ -130,6 +130,61 @@ def _resolve_set_id(set_name: Optional[str]) -> Optional[str]:
     return None
 
 
+# Extra set names used only for exact matching (fair value). Kept out of
+# SET_NAME_ALIASES so the price and scan paths behave as before -- vintage
+# sets there would return the wrong card by number.
+EXACT_SET_ALIASES = {
+    "terastal festival":            "SV8a",
+    "mega dream ex":                "M2a",
+    "storm emeralda":               "M6",
+    "vmax climax":                  "S8b",
+    "vstar universe":               "S12a",
+    "vstarユニバース":               "S12a",
+    "challenge from the darkness":  "PMCG6",
+    "闇からの挑戦":                   "PMCG6",
+    "gold, silver, new world":      "neo1",
+    "金、銀、新世界へ...":             "neo1",
+}
+
+# Vintage Japanese cards print the Pokedex number, not the set position
+# (PMCG6-065 is Blaine's Tauros, not the card numbered 65), so a set+number
+# hit there also has to match by name.
+_DEX_NUMBERED_SET_PREFIXES = ("PMCG", "neo")
+
+
+def resolve_exact_set_id(set_name: Optional[str]) -> Optional[str]:
+    """Like _resolve_set_id, also accepting 'Pokemon Japanese <set>' names."""
+    if not set_name:
+        return None
+    key = re.sub(r"^pokemon\s+japanese\s+", "", set_name.strip().lower())
+    return EXACT_SET_ALIASES.get(key) or _resolve_set_id(key)
+
+
+async def lookup_jp_card_exact(name: str, set_name: Optional[str],
+                               card_number: Optional[str]) -> Optional[JpCardResult]:
+    """The card with this set AND number, or None. Never falls back to a name
+    search: another print of the same Pokemon has a different rarity."""
+    set_id = resolve_exact_set_id(set_name)
+    local_id = _normalize_local_id(card_number)
+    if not set_id or not local_id:
+        return None
+
+    async with httpx.AsyncClient(timeout=10.0) as client:
+        for lid in dict.fromkeys([local_id, local_id.zfill(3), local_id.lstrip("0") or local_id]):
+            try:
+                r = await client.get(f"{TCGDEX_BASE}/cards/{set_id}-{lid}")
+                if r.status_code != 200 or not r.json().get("id"):
+                    continue
+            except httpx.HTTPError as e:
+                log.warning("tcgdex exact lookup failed for %s-%s: %s", set_id, lid, e)
+                continue
+            result = _to_result(r.json())
+            if set_id.startswith(_DEX_NUMBERED_SET_PREFIXES) and result.name != name.strip():
+                return None
+            return result
+    return None
+
+
 def _normalize_local_id(num: Optional[str]) -> Optional[str]:
     """TCGdex stores localId as the printed number, often zero-padded.
     For card '171/165' we want '171'. For '025/165' we want '025' (TCGdex

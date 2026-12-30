@@ -79,6 +79,11 @@ def init_db() -> None:
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     with connect() as conn:
         conn.executescript(SCHEMA)
+        # v1: Japanese features cached before exact set+number matching may
+        # describe a different print. Drop them once; they rebuild on view.
+        if conn.execute("PRAGMA user_version").fetchone()[0] < 1:
+            conn.execute("DELETE FROM card_features WHERE language = 'japanese'")
+            conn.execute("PRAGMA user_version = 1")
         conn.commit()
 
 
