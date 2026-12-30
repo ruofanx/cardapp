@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react'
 import api from '../api.js'
+import { cardKey, mergeCandidates } from '../cardIdentity.js'
 import { CardArt, Icon, NavBar, NavBackButton, fmtPrice, tagNamesOf, SegmentedControl, Button } from '../components.jsx'
 
 /* Trade show helper — scan or search a card you want, get offer options from your binder */
@@ -11,19 +12,16 @@ async function findCandidates({ query, image, identifyCard }) {
   const found = identifyCard ? await identifyCard({ query, image }) : [];
   if (!found?.length) return [];
   const seedName = (found[0]?.name || query || '').trim();
-  const widened = [...found];
-  const seen = new Set(found.map(c => c.id));
+  let widened = found;
 
   if (seedName && api) {
     const tasks = [];
-    if (api.searchPokemonTCG) tasks.push(api.searchPokemonTCG({ name: seedName }, { pageSize: 20 }));
-    if (api.searchTCGdex)     tasks.push(api.searchTCGdex({ name: seedName }, { pageSize: 20, lang: 'en' }));
+    tasks.push(api.searchPokemonTCG({ name: seedName }, { pageSize: 20 }));
+    tasks.push(api.searchTCGdex({ name: seedName }, { pageSize: 20, lang: 'en' }));
     const results = await Promise.allSettled(tasks);
-    results.forEach(r => {
-      if (r.status === 'fulfilled' && Array.isArray(r.value)) {
-        r.value.forEach(h => { if (!seen.has(h.id)) { widened.push(h); seen.add(h.id); } });
-      }
-    });
+    const [ptcg, tcgdex] = results.map(r => (r.status === 'fulfilled' && Array.isArray(r.value)) ? r.value : []);
+    widened = mergeCandidates(widened, ptcg);
+    widened = mergeCandidates(widened, tcgdex, cardKey);
   }
   return widened;
 }

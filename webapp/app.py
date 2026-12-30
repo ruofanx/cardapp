@@ -130,6 +130,7 @@ import card_lookup
 import pricecharting_lookup
 import ebay_lookup
 import raw_price_resolver
+from scan_timing import ScanTimer
 import pricing_model.db as pricing_db
 from pricing_model.features import build_card_features, months_since_release
 from pricing_model.predict import grade_worthiness, predict_psa10_price, predict_raw_price
@@ -1762,7 +1763,10 @@ async def sold_listings(req: SoldListingsRequest, account: dict = Depends(get_cu
 async def cards_search(q: str, limit: int = 20, account: dict = Depends(get_current_account)):
     if len(q.strip()) < 2:
         return {"results": []}
-    results = await card_lookup.search_cards(q, limit=limit)
+    timer = ScanTimer("text")
+    with timer.stage("search"):
+        results = await card_lookup.search_cards(q, limit=limit)
+    timer.finish(results=len(results))
     return {"results": [r.to_dict() for r in results]}
 
 
@@ -1777,7 +1781,10 @@ async def cards_search_jp(q: str = "", limit: int = 15, account: dict = Depends(
     q = q.strip()
     if len(q) < 2:
         return []
-    results = await card_lookup.search_jp_cards(q, limit=limit)
+    timer = ScanTimer("text-jp")
+    with timer.stage("search"):
+        results = await card_lookup.search_jp_cards(q, limit=limit)
+    timer.finish(results=len(results))
     return [r.to_dict() for r in results]
 
 
@@ -2072,9 +2079,16 @@ async def identify(request: Request, account: dict = Depends(get_current_account
                 status_code=429,
                 detail={"error": "scan_limit_reached", "limit": FREE_SCAN_LIMIT, "used": count},
             )
-    db.increment_scan_count(account["id"], month)
     try:
-        return await _identify_inner(request)
+        response = await _identify_inner(request)
+        # Count only scans that identified something. A failed read or an empty
+        # search must not use up one of a free account's monthly scans.
+        if response.get("identity"):
+            try:
+                db.increment_scan_count(account["id"], month)
+            except Exception as e:
+                log.warning("could not record scan usage: %s", e)
+        return response
     except HTTPException:
         raise
     except Exception as e:
@@ -2100,6 +2114,7 @@ async def _identify_inner(request: Request):
     Photo path:  multipart/form-data, field `photo`  → ocr_engine.identify_card
     Text path:   application/json, body {query, q, or text}  → card_lookup.search_cards
     """
+    timer = ScanTimer("photo")
     content_type = request.headers.get("content-type", "").lower()
     photo: Optional[UploadFile] = None
     query: Optional[str] = None
@@ -2110,7 +2125,8 @@ async def _identify_inner(request: Request):
         # Form-style POSTs — multipart (with or without file) and plain
         # urlencoded. The latter is what TestClient / curl produce when a
         # form has no file attached.
-        form = await request.form()
+        with timer.stage("upload"):
+            form = await request.form()
         upload = form.get("photo") or form.get("file") or form.get("image")
         # Duck-type the upload — Starlette's UploadFile and FastAPI's
         # UploadFile aren't always the same class instance under TestClient.
@@ -2228,7 +2244,8 @@ async def _identify_inner(request: Request):
     tmp_path.write_bytes(body)
 
     try:
-        result = ocr_engine.identify_card(str(tmp_path), product_type_hint=product_type_hint)
+        with timer.stage("ai_read"):
+            result = ocr_engine.identify_card(str(tmp_path), product_type_hint=product_type_hint)
     except Exception as e:
         log.exception("OCR identify_card failed for %s", tmp_path)
         raise HTTPException(
@@ -2284,12 +2301,13 @@ async def _identify_inner(request: Request):
             "product_type": effective_product_type,
         }]
         try:
-            sealed_price = await _refresh_sealed_price(RefreshPriceRequest(
-                name=result.identity.name,
-                set_name=result.identity.set_name,
-                language=result.identity.language or "english",
-                product_type=effective_product_type,
-            ))
+            with timer.stage("sealed_price"):
+                sealed_price = await _refresh_sealed_price(RefreshPriceRequest(
+                    name=result.identity.name,
+                    set_name=result.identity.set_name,
+                    language=result.identity.language or "english",
+                    product_type=effective_product_type,
+                ))
             market_price = sealed_price.get("estimated_price")
             candidates[0]["market_price"] = market_price
             image_url = sealed_price.get("image_url")
@@ -2306,13 +2324,14 @@ async def _identify_inner(request: Request):
         # is more accurate than jamming everything into a free-text search_cards
         # query (which mishandles bare 2-3 digit numbers like "27").
         try:
-            hit = await card_lookup.lookup_card(
-                name=result.identity.name,
-                set_name=result.identity.set_name,
-                card_number=result.identity.card_number,
-                language=result.identity.language,
-                variant=result.identity.variant,
-            )
+            with timer.stage("lookup"):
+                hit = await card_lookup.lookup_card(
+                    name=result.identity.name,
+                    set_name=result.identity.set_name,
+                    card_number=result.identity.card_number,
+                    language=result.identity.language,
+                    variant=result.identity.variant,
+                )
             if hit:
                 candidates = [hit.to_dict()]
                 market_price = hit.market_price
@@ -2329,9 +2348,10 @@ async def _identify_inner(request: Request):
         # the only source — catches uncataloged sets like First Partner
         # Bulbasaur Collection by surfacing every Bulbasaur the catalog knows.
         try:
-            broad = await card_lookup.search_cards(
-                result.identity.name, limit=10, attach_live_prices=False,
-            )
+            with timer.stage("broad_search"):
+                broad = await card_lookup.search_cards(
+                    result.identity.name, limit=10, attach_live_prices=False,
+                )
             seen_ids = {c.get("tcg_id") for c in candidates if c.get("tcg_id")}
             for r in broad:
                 d = r.to_dict()
@@ -2374,7 +2394,8 @@ async def _identify_inner(request: Request):
             if result.identity.card_number:
                 parts.append(str(result.identity.card_number))
             ebay_q = " ".join(p for p in parts if p)
-            ebay_items = await ebay_browse_api.search_items(ebay_q, limit=8)
+            with timer.stage("ebay"):
+                ebay_items = await ebay_browse_api.search_items(ebay_q, limit=8)
             for it in ebay_items:
                 candidates.append({
                     "name": result.identity.name,
@@ -2423,6 +2444,7 @@ async def _identify_inner(request: Request):
         "image_url": image_url,
         "candidates": candidates,
         "candidate_count": len(candidates),
+        "timings_ms": timer.finish(source=result.source.replace(" ", "_"), results=len(candidates)),
     }
 
 

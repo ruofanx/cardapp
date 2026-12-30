@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react'
 import api from '../api.js'
+import { cardKey, mergeCandidates, nameNumberKey, ownedKeys } from '../cardIdentity.js'
 import { CardArt, Icon, Price, SegmentedControl } from '../components.jsx'
 import PaywallSheet from '../PaywallSheet.jsx'
 import { customerInfoIsPro } from '../purchases.js'
@@ -30,7 +31,9 @@ function ScanScreen({ tweaks, navigate, scanQueue, identifyCard, addToCollection
   const [scanType, setScanType] = useState('auto');
   const [scanUsage, setScanUsage] = useState(null); // { used, limit } or null
   const [showPaywall, setShowPaywall] = useState(false);
-  const fileInputRef = useRef(null);
+  const cameraInputRef = useRef(null);
+  const libraryInputRef = useRef(null);
+  const scanStartRef = useRef(0);
 
   useEffect(() => {
     api.getAccount().then(acct => {
@@ -40,10 +43,14 @@ function ScanScreen({ tweaks, navigate, scanQueue, identifyCard, addToCollection
     }).catch(() => {})
   }, []);
 
-  const log = (label, detail, state = 'ok') =>
-    setPipelineLog(prev => [...prev, { label, detail, state }]);
+  // Each line shows the time since the scan started, so slow stages stand out.
+  const log = (label, detail, state = 'ok') => {
+    const secs = ((performance.now() - scanStartRef.current) / 1000).toFixed(1);
+    setPipelineLog(prev => [...prev, { label, detail: `${detail} · ${secs}s`, state }]);
+  };
 
   const runIdentify = async ({ image }) => {
+    scanStartRef.current = performance.now();
     setPhase('scanning');
     setPipelineLog([]);
     setCandidates([]);
@@ -142,8 +149,7 @@ function ScanScreen({ tweaks, navigate, scanQueue, identifyCard, addToCollection
       // with unrelated single-card matches (e.g. "Mega" matching every "Mega
       // ___ ex" card).
       const seedName = (found[0]?.name || query || '').trim();
-      const widened = [...found];
-      const seen = new Set(found.map(c => c.id));
+      let widened = [...found];
       const seedIsSealed = api?.isSealedProduct?.(found[0]);
 
       if (seedIsSealed) {
@@ -174,19 +180,17 @@ function ScanScreen({ tweaks, navigate, scanQueue, identifyCard, addToCollection
         if (api.searchPriceCharting) tasks.push(['PriceCharting', api.searchPriceCharting(seedName, { pageSize: 10 })]);
 
         const results = await Promise.allSettled(tasks.map(([, p]) => p));
-        const cardKey = (c) => `${(c.name || '').toLowerCase().trim()}|${String(c.code || '').trim()}`;
         results.forEach((r, i) => {
           const label = tasks[i][0];
           const hits = (r.status === 'fulfilled' && Array.isArray(r.value)) ? r.value : [];
           log(label, `${hits.length} hit${hits.length === 1 ? '' : 's'}`);
-          for (const h of hits) {
-            if (seen.has(h.id)) continue;
-            // PriceCharting results often duplicate cards already found via
-            // Pokemon TCG API / TCGdex (same name + number, better image &
-            // pricing there) — only add ones that fill a genuine gap.
-            if (label === 'PriceCharting' && widened.some(c => cardKey(c) === cardKey(h))) continue;
-            widened.push(h); seen.add(h.id);
-          }
+          // Pokemon TCG shares IDs with our server's results, and its extra
+          // rows are real print variants, so match on ID alone. TCGdex and
+          // PriceCharting use their own IDs, so compare the card itself.
+          // PriceCharting also names sets differently: ignore the set there.
+          const keyOf = label === 'Pokemon TCG' ? null
+            : label === 'PriceCharting' ? nameNumberKey : cardKey;
+          widened = mergeCandidates(widened, hits, keyOf);
         });
 
         // Image backfill — same-language only.
@@ -270,6 +274,7 @@ function ScanScreen({ tweaks, navigate, scanQueue, identifyCard, addToCollection
         }
       }
 
+      log('Results shown', `${widened.length} cards`);
       setCandidates(widened);
       setPhase('result');
     } catch (e) {
@@ -296,9 +301,8 @@ function ScanScreen({ tweaks, navigate, scanQueue, identifyCard, addToCollection
     e.target.value = '';
   };
 
-  const triggerCapture = () => {
-    if (fileInputRef.current) fileInputRef.current.click();
-  };
+  const openCamera = () => cameraInputRef.current?.click();
+  const openLibrary = () => libraryInputRef.current?.click();
 
   // Generic bottom toast — { icon, text, onAddMore }. Used for both the wishlist path
   // and the direct "Add to Collection" path below.
@@ -384,8 +388,10 @@ function ScanScreen({ tweaks, navigate, scanQueue, identifyCard, addToCollection
 
   return (
     <div className="screen" style={{ background: '#000' }}>
-      {/* Hidden file input — triggered by shutter or "From library" */}
-      <input ref={fileInputRef} type="file" accept="image/*" capture="environment" onChange={onFile} style={{ display: 'none' }}/>
+      {/* Hidden file inputs. `capture` sends phones straight to the camera, so
+          the Library button needs its own input without it. */}
+      <input ref={cameraInputRef} type="file" accept="image/*" capture="environment" onChange={onFile} style={{ display: 'none' }}/>
+      <input ref={libraryInputRef} type="file" accept="image/*" onChange={onFile} style={{ display: 'none' }}/>
 
       {/* Camera viewfinder */}
       <div style={{
@@ -593,13 +599,13 @@ function ScanScreen({ tweaks, navigate, scanQueue, identifyCard, addToCollection
       {/* Bottom controls */}
       <div style={{ position: 'absolute', left: 0, right: 0, bottom: 0, padding: '0 0 calc(env(safe-area-inset-bottom, 0px) + 24px)' }}>
         <div className="row" style={{ justifyContent: 'space-around', alignItems: 'center', padding: '16px 32px' }}>
-          <button className="tap col" onClick={triggerCapture} style={{ alignItems: 'center', gap: 4, color: 'oklch(1 0 0 / 0.85)' }}>
+          <button className="tap col" onClick={openLibrary} disabled={phase === 'scanning'} style={{ alignItems: 'center', gap: 4, color: 'oklch(1 0 0 / 0.85)' }}>
             <div style={{ width: 44, height: 44, borderRadius: 22, background: 'oklch(0 0 0 / 0.45)', backdropFilter: 'blur(12px)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
               <Icon name="gallery" size={20}/>
             </div>
             <span style={{ fontSize: 10, fontWeight: 500, opacity: 0.8 }}>Library</span>
           </button>
-          <button onClick={triggerCapture} disabled={phase === 'scanning'} style={{
+          <button onClick={openCamera} disabled={phase === 'scanning'} style={{
             width: 76, height: 76, borderRadius: 38,
             background: 'oklch(1 0 0 / 0.95)',
             display: 'flex', alignItems: 'center', justifyContent: 'center',
@@ -716,6 +722,7 @@ function ScanResultSheet({ candidates, tweaks, capturedPhotoUrl, capturedPhotoFi
     return true;
   });
   const langOptions = ['EN', 'JP', 'CH'];
+  const owned = React.useMemo(() => ownedKeys(collection), [collection]);
   const safePicked = Math.min(picked, Math.max(0, filtered.length - 1));
   const card = filtered[safePicked] || filtered[0] || candidates[0];
 
@@ -896,10 +903,7 @@ function ScanResultSheet({ candidates, tweaks, capturedPhotoUrl, capturedPhotoFi
                   const active = i === safePicked;
                   const candFallback = capturedPhotoUrl || cand.raw?.image_url || cand.raw?.image || null;
                   const candForDisplay = cand.image_url ? cand : { ...cand, image_url: candFallback };
-                  const alreadyOwned = cand.id && (collection || []).some(x => x.id === cand.id && !((x.tags || []).some(t => {
-                    const n = typeof t === 'object' ? (t.name || '') : String(t);
-                    return n.toLowerCase() === 'wishlist';
-                  })));
+                  const alreadyOwned = owned.has(cardKey(cand));
                   return (
                     <button key={cand.id || i} className="tap col" onClick={() => setPicked(i)} style={{
                       alignItems: 'center', gap: 3,
