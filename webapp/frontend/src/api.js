@@ -442,6 +442,9 @@ export const api = {
     try {
       return await request(P.cardPrediction(cardId))
     } catch (e) {
+      // 422 carries a user-facing reason in {"detail": ...}.
+      const reason = e.status === 422 && /"detail":"((?:[^"\\]|\\.)*)"/.exec(e.message)
+      if (reason) return { unavailable: JSON.parse(`"${reason[1]}"`) }
       return null
     }
   },

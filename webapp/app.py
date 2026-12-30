@@ -802,13 +802,15 @@ async def _resolve_rarity_and_release_date(card: "db.Card") -> tuple[Optional[st
     callers must degrade gracefully (see spec Error handling)."""
     if card.language == "japanese":
         import tcgdex_lookup
-        result = await tcgdex_lookup.lookup_jp_card(
+        result = await tcgdex_lookup.lookup_jp_card_exact(
             card.name, card.set_name, card.card_number,
         )
         if result is None:
             return None, None
         release_date = await _resolve_jp_set_release_date(card.set_name)
-        return result.rarity, release_date
+        # TCGdex reports a missing rarity as the string "None".
+        rarity = None if result.rarity == "None" else result.rarity
+        return rarity, release_date
     if card.language == "chinese":
         # No rarity source exists for Chinese-exclusive cards anywhere in
         # this codebase yet (tcgdex_lookup.py is hardcoded to the /v2/ja
@@ -880,7 +882,7 @@ async def _resolve_jp_set_release_date(set_name: str) -> Optional[str]:
     language-scoped endpoint elsewhere in tcgdex_lookup.py).
     """
     import tcgdex_lookup
-    set_id = tcgdex_lookup._resolve_set_id(set_name)
+    set_id = tcgdex_lookup.resolve_exact_set_id(set_name)
     if not set_id:
         return None
     import httpx
@@ -892,6 +894,23 @@ async def _resolve_jp_set_release_date(set_name: str) -> Optional[str]:
             return None
     release = resp.json().get("releaseDate")
     return release or None
+
+
+def _fair_value_gap(card: "db.Card", rarity_raw: Optional[str]) -> str:
+    """User-facing reason why rarity or release date couldn't be resolved."""
+    if not (card.set_name or "").strip() or not (card.card_number or "").strip():
+        return "Add a set name and card number to get a fair value."
+    if card.language == "chinese":
+        return "Fair value isn't available for Chinese cards yet."
+    if card.language == "japanese":
+        import tcgdex_lookup
+        if tcgdex_lookup.resolve_exact_set_id(card.set_name) is None:
+            return f"The set \u201c{card.set_name}\u201d isn't recognized yet."
+        if rarity_raw is None:
+            return "No rarity data found for this card. Check the set and number."
+        return "The card database didn't return a release date. Try again later."
+    return ("Couldn't look this card up. Check the set and number, "
+            "or try again later.")
 
 
 @app.get("/api/cards/{card_id}/prediction")
@@ -909,7 +928,7 @@ async def card_prediction(card_id: int, account: dict = Depends(get_current_acco
     if features is None:
         rarity_raw, release_date = await _resolve_rarity_and_release_date(card)
         if rarity_raw is None or release_date is None:
-            raise HTTPException(422, "insufficient card data to build a prediction (rarity or release date unresolved)")
+            raise HTTPException(422, _fair_value_gap(card, rarity_raw))
         features = build_card_features(
             name=card.name, set_name=card.set_name or "", card_number=card.card_number or "",
             rarity_raw=rarity_raw, language=card.language, release_date=release_date,
@@ -919,7 +938,7 @@ async def card_prediction(card_id: int, account: dict = Depends(get_current_acco
             cards_in_tier=1,
         )
         if features is None:
-            raise HTTPException(422, f"unmapped rarity {rarity_raw!r} — no prediction available")
+            raise HTTPException(422, f"Fair value doesn't support the rarity \u201c{rarity_raw}\u201d yet.")
         pricing_db.upsert_card_features(card_id, features)
 
     # months_since_release is the model's only time-varying term. A cached

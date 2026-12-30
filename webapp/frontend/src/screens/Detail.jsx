@@ -1261,9 +1261,22 @@ function FairValuePanel({ card }) {
       if (!cancelled) setPred(res);
     })();
     return () => { cancelled = true; };
-  }, [card?.id]);
+  }, [card?.id, card?.set, card?.code]);
 
   if (!pred) return null;
+
+  if (pred.unavailable) {
+    return (
+      <>
+        <div style={{ fontSize: 11, color: 'var(--ink-3)', fontWeight: 600, letterSpacing: '0.06em', textTransform: 'uppercase', marginTop: 20, marginBottom: 8 }}>
+          Fair Value
+        </div>
+        <div style={{ background: 'var(--bg-1)', borderRadius: 14, border: '1px solid var(--hairline-soft)', padding: '12px 14px', color: 'var(--ink-3)', fontSize: 13 }}>
+          {pred.unavailable}
+        </div>
+      </>
+    );
+  }
 
   const fv = pred.fair_value;
   const market = pred.current_market_price;
