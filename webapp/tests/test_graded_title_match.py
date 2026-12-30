@@ -26,3 +26,24 @@ def test_pristine_sentinel():
     assert m("CGC", 10.5, "cgc pristine 10 pikachu")
     assert m("BGS", 10.5, "bgs 10 black label")
     assert not m("TAG", 10.5, "pikachu tag 10 gem mint")
+
+
+def test_graded_browse_accepts_single_exact_listing(monkeypatch):
+    import asyncio
+    import ebay_browse_api as b
+
+    class It:
+        def __init__(self, title, price):
+            self.title, self.price_usd = title, price
+
+    async def fake_search(query, **kw):
+        return [It("2025 Pokemon JP MC-Start Deck 100 Battle Coll 764 Pikachu ex TAG 10 GEM MINT", 1899.99),
+                It("Pikachu ex 764/742 raw nm tag team 10", 40.0)]
+
+    monkeypatch.setattr(b, "search_items", fake_search)
+    run = lambda **kw: asyncio.run(b.median_relevant_price(
+        "Pikachu ex", "Start Deck 100", "764/742", language="japanese",
+        grade_company="TAG", grade=10, **kw))
+    assert run() is None                       # default needs 3
+    r = run(min_samples=1)
+    assert r and r["median_usd"] == 1899.99

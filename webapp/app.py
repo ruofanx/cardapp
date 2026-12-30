@@ -1582,6 +1582,7 @@ async def refresh_price(req: RefreshPriceRequest, account: dict = Depends(get_cu
                     language="japanese",
                     grade_company=req.grade_company,
                     grade=req.grade,
+                    min_samples=1,
                 )
             except Exception as e:
                 log.warning("eBay Browse graded median lookup failed: %s", e)
@@ -1601,6 +1602,7 @@ async def refresh_price(req: RefreshPriceRequest, account: dict = Depends(get_cu
                         f"Trimmed-median of {br_g['sample_size']} active {g_label} listings "
                         f"from eBay (query: {br_g['query']!r}). Based on active listings, "
                         f"not completed sales — use as directional estimate."
+                        + (" Only " + str(br_g['sample_size']) + " matching listing(s) found, so treat as low confidence." if br_g['sample_size'] < 3 else "")
                     ),
                 }
 
