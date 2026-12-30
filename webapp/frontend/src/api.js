@@ -1,6 +1,8 @@
 // api.js — backend client for the CardApp FastAPI server.
 // Auth token is set by app.jsx via setAuthToken() when Supabase session changes.
 
+import { catalogId } from './cardIdentity.js'
+
 let _authToken = null
 let _profileId = null
 export function setAuthToken(token) { _authToken = token }
@@ -126,7 +128,7 @@ export function normalizeCard(c) {
            ?? null
   const isGraded = Boolean(c.is_graded ?? (c.grade_company && c.grade))
   return {
-    id:        String(c.id ?? c.card_id ?? c.uuid ?? cryptoId()),
+    id:        String(c.id ?? c.card_id ?? c.uuid ?? catalogId(c, normalizeLang(c.language ?? c.lang)) ?? cryptoId()),
     name:      c.name ?? c.card_name ?? 'Unknown',
     code:      c.card_number ?? c.code ?? c.number ?? '',
     set:       c.set_name ?? c.set ?? '',
