@@ -217,6 +217,17 @@ def number_in_title(card_number: str | None, title: str) -> bool:
     return False
 
 
+def graded_search_phrase(company: str, grade) -> str:
+    """eBay keywords for one graded SKU. 10.5 listings say Pristine / Black Label."""
+    company = (company or "").strip().upper()
+    gt = format_grade(grade)
+    if gt == "10.5":
+        if company == "BGS":
+            return "BGS 10 Black Label"
+        return f"{company} 10 Pristine"
+    return f"{company} {gt}"
+
+
 def graded_title_matches(company: Optional[str], grade, title_lower: str) -> bool:
     """True when the title names this grader *directly followed by* this grade
     ("TAG 10", "PSA-9", "CGC 10 Pristine", "TAG Grade 10"). Checking the grader
@@ -239,7 +250,7 @@ def graded_title_matches(company: Optional[str], grade, title_lower: str) -> boo
 def build_ebay_query_string(query: CardQuery) -> str:
     parts = list(query.card.search_terms())
     if query.is_graded:
-        parts.append(f"{query.grade_company} {format_grade(query.grade)}")
+        parts.append(graded_search_phrase(query.grade_company, query.grade))
     else:
         for kw in ("PSA", "BGS", "CGC", "SGC", "TAG", "ACE", "graded", "slab", "slabbed"):
             parts.append(f"-{kw}")

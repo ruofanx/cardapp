@@ -160,10 +160,11 @@ def test_refresh_price_tag10_uses_multiplier_when_pricecharting_misses(api_clien
     async def no_ebay(*_a, **_k):
         return None
 
-    monkeypatch.setattr(pcl, "lookup_graded_price", no_pc)
-    monkeypatch.setattr(app_module.pricecharting_lookup, "lookup_graded_price", no_pc)
-    monkeypatch.setattr(app_module.raw_price_resolver, "resolve_raw_price", baseline)
-    monkeypatch.setattr("ebay_lookup.lookup_recent_n_mean", no_ebay)
+    import graded_price_resolver as gpr
+    monkeypatch.setattr(gpr.pricecharting_lookup, "lookup_graded_price", no_pc)
+    monkeypatch.setattr(gpr.raw_price_resolver, "resolve_raw_price", baseline)
+    monkeypatch.setattr(gpr.ebay_lookup, "lookup_recent_n_mean", no_ebay)
+    monkeypatch.setattr(gpr.ebay_browse_api, "median_relevant_price", no_ebay)
 
     res = api_client.post("/api/refresh-price", json={
         "name": "Pikachu",
@@ -188,9 +189,11 @@ def test_refresh_price_ui_grades_do_not_400(api_client, monkeypatch):
     async def no_ebay(*_a, **_k):
         return None
 
-    monkeypatch.setattr(app_module.pricecharting_lookup, "lookup_graded_price", no_pc)
-    monkeypatch.setattr(app_module.raw_price_resolver, "resolve_raw_price", baseline)
-    monkeypatch.setattr("ebay_lookup.lookup_recent_n_mean", no_ebay)
+    import graded_price_resolver as gpr
+    monkeypatch.setattr(gpr.pricecharting_lookup, "lookup_graded_price", no_pc)
+    monkeypatch.setattr(gpr.raw_price_resolver, "resolve_raw_price", baseline)
+    monkeypatch.setattr(gpr.ebay_lookup, "lookup_recent_n_mean", no_ebay)
+    monkeypatch.setattr(gpr.ebay_browse_api, "median_relevant_price", no_ebay)
 
     for grader, grades in UI_GRADES.items():
         for grade in grades:
@@ -212,8 +215,11 @@ def test_refresh_job_does_not_silently_price_unknown_grade_as_raw(monkeypatch):
     async def baseline(*_a, **_k):
         return SimpleNamespace(nm_price=80.0, baseline_label="test", extra_note=None)
 
-    monkeypatch.setattr(refresh_job.pricecharting_lookup, "lookup_graded_price", no_pc)
-    monkeypatch.setattr(refresh_job.raw_price_resolver, "resolve_raw_price", baseline)
+    import graded_price_resolver as gpr
+    monkeypatch.setattr(gpr.pricecharting_lookup, "lookup_graded_price", no_pc)
+    monkeypatch.setattr(gpr.raw_price_resolver, "resolve_raw_price", baseline)
+    monkeypatch.setattr(gpr.ebay_lookup, "lookup_recent_n_mean", no_pc)
+    monkeypatch.setattr(gpr.ebay_browse_api, "median_relevant_price", no_pc)
 
     unknown = SimpleNamespace(
         id=1, product_type="card", is_graded=True, grade_company="TAG", grade=9.5,
