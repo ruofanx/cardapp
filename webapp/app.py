@@ -934,15 +934,22 @@ async def card_prediction(card_id: int, account: dict = Depends(get_current_acco
     raw_pred = predict_raw_price(features, run)
     psa10_pred = predict_psa10_price(features, run)
     ev = None if card.is_graded else grade_worthiness(features, run)
+    fair_pred, fair_basis = _fair_value_for_card(card, raw_pred, psa10_pred)
 
     return {
         "fair_value": {
+            "point_estimate": round(fair_pred.point_estimate, 2),
+            "low": round(fair_pred.low, 2),
+            "high": round(fair_pred.high, 2),
+            "breakdown": {k: round(v, 3) for k, v in fair_pred.breakdown.items()},
+            "confidence": "high" if features.language == "english" else
+                          ("medium" if features.language == "japanese" else "low"),
+            "basis": fair_basis,
+        },
+        "raw_fair_value": {
             "point_estimate": round(raw_pred.point_estimate, 2),
             "low": round(raw_pred.low, 2),
             "high": round(raw_pred.high, 2),
-            "breakdown": {k: round(v, 3) for k, v in raw_pred.breakdown.items()},
-            "confidence": "high" if features.language == "english" else
-                          ("medium" if features.language == "japanese" else "low"),
         },
         "psa10_fair_value": None if psa10_pred is None else {
             "point_estimate": round(psa10_pred.point_estimate, 2),
@@ -987,13 +994,16 @@ def user_rankings(user_id: int, sort: str = "undervalued",
         # be recomputed from release_date on every call, not trusted as-is.
         features = dataclasses.replace(features, months_since_release=months_since_release(features.release_date))
         raw_pred = predict_raw_price(features, run)
-        gap_pct = (card.current_market_price - raw_pred.point_estimate) / raw_pred.point_estimate * 100
+        psa10_pred = predict_psa10_price(features, run)
+        fair_pred, fair_basis = _fair_value_for_card(card, raw_pred, psa10_pred)
+        gap_pct = (card.current_market_price - fair_pred.point_estimate) / fair_pred.point_estimate * 100
         ev = None if card.is_graded else grade_worthiness(features, run)
         rows.append({
             "card_id": card.id,
             "name": card.name,
             "current_market_price": card.current_market_price,
-            "fair_value": round(raw_pred.point_estimate, 2),
+            "fair_value": round(fair_pred.point_estimate, 2),
+            "fair_value_basis": fair_basis,
             "valuation_gap_pct": round(gap_pct, 1),
             "grade_ev": None if ev is None else round(ev.expected_value, 2),
         })
@@ -1335,6 +1345,43 @@ def _is_vintage_card(set_name: Optional[str], variant: Optional[str]) -> bool:
     return False
 
 
+def _fair_value_for_card(card, raw_pred, psa10_pred):
+    """Fair value on the same scale as the card's market price.
+
+    Raw cards use the raw model. Graded cards must not be compared with the
+    raw estimate — that made an ACE 10 look wildly overvalued against a $7
+    raw fair value. PSA 10 uses the PSA 10 model; other grades scale that
+    PSA 10 estimate by the grade-multiplier ratio, or raw × grade multiplier
+    when the PSA 10 model is unavailable.
+    """
+    if not getattr(card, "is_graded", False) or not card.grade_company or card.grade is None:
+        return raw_pred, "raw"
+    company = str(card.grade_company).upper()
+    grade = float(card.grade)
+    if company == "PSA" and grade == 10 and psa10_pred is not None:
+        return psa10_pred, "psa10"
+    mult = _pick_multiplier(company, grade, card.set_name, card.variant)
+    psa10_mult = _pick_multiplier("PSA", 10, card.set_name, card.variant) or 4.0
+    if psa10_pred is not None and mult:
+        scale = mult / psa10_mult
+        scaled = dataclasses.replace(
+            psa10_pred,
+            point_estimate=psa10_pred.point_estimate * scale,
+            low=psa10_pred.low * scale,
+            high=psa10_pred.high * scale,
+        )
+        return scaled, f"graded:{company}:{grade:g}"
+    if mult:
+        scaled = dataclasses.replace(
+            raw_pred,
+            point_estimate=raw_pred.point_estimate * mult,
+            low=raw_pred.low * mult,
+            high=raw_pred.high * mult,
+        )
+        return scaled, f"graded:{company}:{grade:g}"
+    return raw_pred, "raw"
+
+
 def _pick_multiplier(grade_company: str, grade: float,
                      set_name: Optional[str], variant: Optional[str]) -> Optional[float]:
     """Pick the right grading multiplier (vintage vs modern) and return it,
@@ -1538,8 +1585,9 @@ async def refresh_price(req: RefreshPriceRequest, account: dict = Depends(get_cu
     """Get a market-price estimate for a given condition or grade.
 
     Raw cards:   raw_price_resolver (PriceCharting sold anchor + eBay Browse trend).
-    Graded cards: PriceCharting per-grade → JP Browse with grade qualifier
-                  → eBay HTML recent-mean (>= 3 samples) → NM × multiplier fallback.
+    Graded cards: PriceCharting grader+grade row → eBay Browse graded
+                  listings for that grader+grade → eBay sold matches →
+                  NM × multiplier estimate. Raw NM sales are never the graded price.
     """
     if req.product_type and req.product_type != "card":
         return await _refresh_sealed_price(req)
@@ -1549,126 +1597,30 @@ async def refresh_price(req: RefreshPriceRequest, account: dict = Depends(get_cu
         if not req.name:
             raise HTTPException(400, "card name required for graded lookup")
 
-        # 1. PriceCharting graded (primary — has grader-specific rows)
-        try:
-            pc = await pricecharting_lookup.lookup_graded_price(
-                req.name, req.set_name or "", req.card_number or "",
-                req.language, req.grade_company, req.grade,
-                variant=req.variant,
-            )
-        except Exception as e:
-            log.warning("PriceCharting graded lookup error: %s", e)
-            pc = None
-
-        if pc and pc.price_usd is not None:
-            cached_label = "cached" if pc.cached else "live"
-            return {
-                "estimated_price": round(pc.price_usd, 2),
-                "nm_baseline_usd": None,
-                "multiplier": None,
-                "source": (f"{req.grade_company} {req.grade} from PriceCharting "
-                           f"({pc.grade_label}, {cached_label})"),
-                "note": (f"Live graded market price. PriceCharting tracks "
-                         f"grader-specific 10s + cross-service averages for "
-                         f"sub-10 grades."),
-                "pricecharting_url": pc.url,
-            }
-
-        # 2. JP Browse with grade qualifier in query
-        if req.language.lower() == "japanese":
-            try:
-                import ebay_browse_api
-                br_g = await ebay_browse_api.median_relevant_price(
-                    req.name, req.set_name, req.card_number,
-                    language="japanese",
-                    grade_company=req.grade_company,
-                    grade=req.grade,
-                    min_samples=1,
-                )
-            except Exception as e:
-                log.warning("eBay Browse graded median lookup failed: %s", e)
-                br_g = None
-            if br_g and br_g["median_usd"]:
-                g_label = f"{req.grade_company} {int(req.grade) if req.grade == int(req.grade) else req.grade}"
-                return {
-                    "estimated_price": round(float(br_g["median_usd"]), 2),
-                    "nm_baseline_usd": None,
-                    "multiplier": None,
-                    "source": (
-                        f"{g_label} eBay Browse median (JP active listings, "
-                        f"n={br_g['sample_size']} of {br_g['raw_sample_size']}, "
-                        f"range ${br_g['low_usd']:.2f}-${br_g['high_usd']:.2f})"
-                    ),
-                    "note": (
-                        f"Trimmed-median of {br_g['sample_size']} active {g_label} listings "
-                        f"from eBay (query: {br_g['query']!r}). Based on active listings, "
-                        f"not completed sales — use as directional estimate."
-                        + (" Only " + str(br_g['sample_size']) + " matching listing(s) found, so treat as low confidence." if br_g['sample_size'] < 3 else "")
-                    ),
-                }
-
-        # 3. eBay HTML recent-mean fallback for graded (>= 3 samples required)
-        ebay_recent = None
-        if req.name:
-            try:
-                ebay_recent = await ebay_lookup.lookup_recent_n_mean(
-                    name=req.name,
-                    set_name=req.set_name or "",
-                    card_number=req.card_number or "",
-                    language=req.language,
-                    condition="NM",
-                    is_graded=True,
-                    grade_company=req.grade_company,
-                    grade=req.grade,
-                    variant=req.variant,
-                    n=5,
-                    period_days=90,
-                )
-            except Exception as e:
-                log.warning("eBay recent-N-mean graded lookup failed: %s", e)
-        if ebay_recent and ebay_recent.sample_size >= 3:
-            cache_tag = "cached" if ebay_recent.cached else "live"
-            grade_tag = f"{req.grade_company} {req.grade} · "
-            return {
-                "estimated_price": ebay_recent.mean_usd,
-                "nm_baseline_usd": None,
-                "multiplier": None,
-                "source": (f"eBay sold mean · {grade_tag}n={ebay_recent.sample_size} "
-                           f"of last {ebay_recent.requested_n} ({cache_tag})"),
-                "note": (f"Mean of the {ebay_recent.sample_size} most-recent eBay "
-                         f"sold listings (range ${ebay_recent.low_usd:.2f}-"
-                         f"${ebay_recent.high_usd:.2f}, median "
-                         f"${ebay_recent.median_usd:.2f}, "
-                         f"{ebay_recent.period_days}-day window)."),
-                "ebay_sold_url": ebay_recent.sold_url,
-                "ebay_sales": ebay_recent.sales,
-                "ebay_median_usd": ebay_recent.median_usd,
-                "ebay_sample_size": ebay_recent.sample_size,
-            }
-
-        # 4. NM baseline × grader multiplier (last resort)
-        result = await raw_price_resolver.resolve_raw_price(
+        from graded_price_resolver import resolve_graded_price
+        graded = await resolve_graded_price(
             req.name, req.set_name or "", req.card_number or "",
-            language=req.language, variant=req.variant,
+            req.language, req.grade_company, float(req.grade),
+            variant=req.variant,
         )
-        nm_price = result.nm_price
-        if nm_price is None:
-            raise HTTPException(404, "no baseline market price found in any catalogue")
-        mult = _pick_multiplier(req.grade_company, req.grade, req.set_name, req.variant)
-        if mult is None:
-            raise HTTPException(400,
-                f"unsupported grade {req.grade_company} {req.grade}. "
-                f"Try a standard grade like PSA 10, CGC 9, BGS 9.5, TAG 10, ACE 9.")
-        era_tag = "vintage" if _is_vintage_card(req.set_name, req.variant) else "modern"
-        estimated = round(nm_price * mult, 2)
+        if graded is None:
+            # Distinguish unsupported grade from a total catalogue miss.
+            if _pick_multiplier(req.grade_company, req.grade, req.set_name, req.variant) is None:
+                raise HTTPException(400,
+                    f"unsupported grade {req.grade_company} {req.grade}. "
+                    f"Try a standard grade like PSA 10, CGC 9, BGS 9.5, TAG 10, ACE 9.")
+            raise HTTPException(404, "no graded market price found for this grader and grade")
         return {
-            "estimated_price": estimated,
-            "nm_baseline_usd": nm_price,
-            "multiplier": mult,
-            "source": (f"{req.grade_company} {req.grade} estimate ({mult:.2f}× NM "
-                       f"${nm_price:.2f} from {result.baseline_label}, {era_tag} multiplier) — "
-                       f"PriceCharting had no entry for this card"),
-            "note": result.extra_note,
+            "estimated_price": graded.price_usd,
+            "nm_baseline_usd": graded.nm_baseline_usd,
+            "multiplier": graded.multiplier,
+            "source": graded.source,
+            "note": graded.note,
+            "pricecharting_url": graded.pricecharting_url,
+            "ebay_sold_url": graded.ebay_sold_url,
+            "ebay_sales": graded.sales,
+            "ebay_sample_size": graded.sample_size,
+            "ebay_query": graded.query,
         }
 
     # ----- RAW path ------------------------------------------------------------
@@ -1733,6 +1685,46 @@ async def sold_listings(req: SoldListingsRequest, account: dict = Depends(get_cu
     except Exception as e:
         log.warning("sold-listings lookup failed: %s", e)
         raise HTTPException(502, f"eBay lookup failed: {e}")
+
+    if (not result or not result.sales) and req.is_graded and req.grade_company and req.grade is not None:
+        # Sold-HTML is often blocked. For graded cards, return exact
+        # grader+grade Browse listings rather than raw NM comps.
+        try:
+            import ebay_browse_api
+            browse = await ebay_browse_api.median_relevant_price(
+                req.name, req.set_name, req.card_number,
+                language=req.language,
+                grade_company=req.grade_company,
+                grade=req.grade,
+                variant=req.variant,
+                min_samples=1,
+            )
+        except Exception as e:
+            log.warning("graded sold-listings Browse fallback failed: %s", e)
+            browse = None
+        if browse and browse.get("items"):
+            sales = []
+            for it in browse["items"]:
+                sales.append({
+                    "title": it.title,
+                    "price": it.price_usd,
+                    "url": it.item_url,
+                    "sold_date": None,
+                    "source": "ebay-browse-active",
+                })
+            return {
+                "sales": sales,
+                "median_usd": browse.get("median_usd"),
+                "sample_size": browse.get("sample_size") or len(sales),
+                "raw_sample_size": browse.get("raw_sample_size") or len(sales),
+                "period_days": req.period_days,
+                "low_usd": browse.get("low_usd"),
+                "high_usd": browse.get("high_usd"),
+                "sold_url": None,
+                "cached": False,
+                "note": (f"Active eBay listings for {req.grade_company} {req.grade:g} "
+                         f"(query: {browse.get('query')!r}). Sold-listing scrape unavailable."),
+            }
 
     if not result:
         return {

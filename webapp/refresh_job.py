@@ -92,19 +92,22 @@ async def _price_for_card(card: db.Card) -> float | None:
     if getattr(card, "product_type", "card") != "card":
         return None
 
-    # Graded → PriceCharting first
+    # Graded → PriceCharting graded row, then exact grader+grade eBay comps,
+    # then NM × multiplier. Never store the raw NM price as the graded price.
     if card.is_graded and card.grade_company and card.grade is not None:
-        try:
-            pc = await pricecharting_lookup.lookup_graded_price(
-                card.name, card.set_name or "", card.card_number or "",
-                card.language, card.grade_company, float(card.grade),
-                variant=card.variant,
+        from graded_price_resolver import resolve_graded_price
+        graded = await resolve_graded_price(
+            card.name, card.set_name or "", card.card_number or "",
+            card.language, card.grade_company, float(card.grade),
+            variant=card.variant,
+        )
+        if graded is None:
+            log.warning(
+                "no graded price for card %s (%s %s); leaving price unchanged",
+                card.id, card.grade_company, card.grade,
             )
-            if pc and pc.price_usd is not None:
-                return float(pc.price_usd)
-        except Exception as e:
-            log.warning("PriceCharting failed for card %s: %s", card.id, e)
-        # Fall through to multiplier estimate
+            return None
+        return float(graded.price_usd)
 
     # Baseline + PriceCharting sold-comp blend — same as /api/refresh-price.
     result = await raw_price_resolver.resolve_raw_price(
@@ -114,20 +117,6 @@ async def _price_for_card(card: db.Card) -> float | None:
     if result.nm_price is None:
         return None
     nm_price = result.nm_price
-
-    if card.is_graded and card.grade_company and card.grade is not None:
-        from app import _pick_multiplier
-        mult = _pick_multiplier(
-            card.grade_company, float(card.grade),
-            card.set_name, card.variant,
-        )
-        if mult is None:
-            log.warning(
-                "no graded multiplier for card %s (%s %s); leaving price unchanged",
-                card.id, card.grade_company, card.grade,
-            )
-            return None
-        return round(nm_price * mult, 2)
 
     # Raw — apply condition factor
     from app import RAW_CONDITION_MULTIPLIERS

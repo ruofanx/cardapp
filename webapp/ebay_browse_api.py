@@ -54,6 +54,35 @@ EBAY_BROWSE_URL = "https://api.ebay.com/buy/browse/v1/item_summary/search"
 # (drops sealed booster packs, accessories, plushies, etc.).
 POKEMON_SINGLES_CATEGORY = "183454"
 
+# eBay condition 2750 means "Graded" for trading cards (183454).
+GRADED_CONDITION_ID = "2750"
+
+# Browse aspect values for Professional Grader. TAG and ACE are listed
+# under those short names on Pokemon singles.
+_GRADER_ASPECT = {
+    "PSA": "PSA",
+    "BGS": "BGS",
+    "CGC": "CGC",
+    "SGC": "SGC",
+    "TAG": "TAG",
+    "ACE": "ACE",
+    "HGA": "HGA",
+}
+
+
+def graded_aspect_filter(grade_company: str, grade: Optional[float]) -> Optional[str]:
+    """aspect_filter for one grader + grade. 10.5 uses Grade 10 plus title match."""
+    company = (grade_company or "").strip().upper()
+    grader = _GRADER_ASPECT.get(company)
+    if not grader:
+        return None
+    parts = [f"categoryId:{POKEMON_SINGLES_CATEGORY}", f"Professional Grader:{{{grader}}}"]
+    if grade is not None:
+        g = float(grade)
+        grade_label = "10" if g == 10.5 else (str(int(g)) if g == int(g) else str(g))
+        parts.append(f"Grade:{{{grade_label}}}")
+    return ",".join(parts)
+
 # Default marketplace. EBAY_US is the largest pool; switch to EBAY_GB / EBAY_DE
 # / EBAY_JP for region-specific listings.
 DEFAULT_MARKETPLACE = "EBAY_US"
@@ -266,8 +295,8 @@ async def median_relevant_price(
     elif language.lower() == "chinese":
         parts.append("Chinese")
     if grade_company and grade is not None:
-        grade_str = str(int(grade)) if grade == int(grade) else str(grade)
-        parts.append(f"{grade_company} {grade_str}")
+        from pricing_engine import graded_search_phrase
+        parts.append(graded_search_phrase(grade_company, grade))
     # Holo-pattern variants (e.g. "Master Ball") must appear in listing titles
     # to distinguish them from the base version (very different price).
     v_lower = (variant or "").lower()
@@ -275,9 +304,22 @@ async def median_relevant_price(
         parts.append("Master Ball")
     query = " ".join(p for p in parts if p)
 
-    # Over-fetch so the filter step has room to drop irrelevant titles
-    items = await search_items(query, limit=max(sample_size * 2, 20),
-                                marketplace=marketplace, sort=sort)
+    # Over-fetch so the filter step has room to drop irrelevant titles.
+    # Graded lookups ask eBay for condition 2750 (Graded) plus grader/grade
+    # aspects, then still title-match so a raw NM listing cannot enter.
+    search_kw = dict(limit=max(sample_size * 2, 20), marketplace=marketplace, sort=sort)
+    if grade_company:
+        search_kw["condition_ids"] = GRADED_CONDITION_ID
+        aspect = graded_aspect_filter(grade_company, grade)
+        if aspect:
+            search_kw["aspect_filter"] = aspect
+    items = await search_items(query, **search_kw)
+    if not items and grade_company:
+        # Some graded slabs omit aspects. Retry graded-condition only;
+        # title matching still drops raw listings.
+        retry_kw = dict(search_kw)
+        retry_kw.pop("aspect_filter", None)
+        items = await search_items(query, **retry_kw)
     if not items:
         return None
 
@@ -380,6 +422,8 @@ async def search_items(
     category_id: Optional[str] = POKEMON_SINGLES_CATEGORY,
     sort: Optional[str] = None,
     condition_filter: Optional[str] = None,
+    condition_ids: Optional[str] = None,
+    aspect_filter: Optional[str] = None,
 ) -> list[EbayItem]:
     """Search the Browse API. Returns a list of normalised EbayItem.
 
@@ -390,6 +434,8 @@ async def search_items(
         category_id: defaults to Pokemon Trading Card Singles
         sort: "-price" for highest first, "price" for cheapest. None = relevance.
         condition_filter: comma-separated like "NEW,USED" (eBay condition codes)
+        condition_ids: numeric condition ids, e.g. "2750" for graded cards
+        aspect_filter: Browse aspect_filter, must include categoryId
 
     Returns [] when:
       - No auth token available
@@ -400,6 +446,7 @@ async def search_items(
         return []
     cache_key = (
         f"{marketplace}|{category_id or ''}|{condition_filter or ''}|"
+        f"{condition_ids or ''}|{aspect_filter or ''}|"
         f"{sort or ''}|{limit}|{query.strip().lower()}"
     )
     now = time.time()
@@ -421,8 +468,15 @@ async def search_items(
         params["category_ids"] = category_id
     if sort:
         params["sort"] = sort
+    filters = []
     if condition_filter:
-        params["filter"] = f"conditions:{{{condition_filter}}}"
+        filters.append(f"conditions:{{{condition_filter}}}")
+    if condition_ids:
+        filters.append(f"conditionIds:{{{condition_ids}}}")
+    if filters:
+        params["filter"] = ",".join(filters)
+    if aspect_filter:
+        params["aspect_filter"] = aspect_filter
 
     headers = {
         "Authorization": f"Bearer {token}",

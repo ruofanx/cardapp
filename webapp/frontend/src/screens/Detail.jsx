@@ -1274,7 +1274,7 @@ function FairValuePanel({ card }) {
   return (
     <>
       <div style={{ fontSize: 11, color: 'var(--ink-3)', fontWeight: 600, letterSpacing: '0.06em', textTransform: 'uppercase', marginTop: 20, marginBottom: 8 }}>
-        Fair Value
+        {fv.basis && fv.basis !== 'raw' ? 'Graded fair value' : 'Fair Value'}
       </div>
       <div className="col" style={{ background: 'var(--bg-1)', borderRadius: 14, border: '1px solid var(--hairline-soft)', overflow: 'hidden' }}>
         <div className="row" style={{ padding: '12px 14px', alignItems: 'baseline' }}>
